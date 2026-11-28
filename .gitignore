@@ -1,0 +1,15 @@
+# Proyecto
+draft/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+# .vscode/
+.idea/
+*.swp
+*.log

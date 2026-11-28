@@ -1,0 +1,7 @@
+# Bun / Node
+node_modules/
+
+# Astro
+dist/
+.astro/
+.output/

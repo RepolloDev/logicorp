@@ -1,0 +1,13 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout title="LogiCorp">
+  <main>
+    <h1>LogiCorp</h1>
+    <button hx-get="/api/health/" hx-target="#health" hx-swap="innerHTML">
+      Probar API
+    </button>
+    <pre id="health"></pre>
+  </main>
+</Layout>

@@ -1,0 +1,14 @@
+{
+  "name": "logicorp-frontend",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "^7.4.13",
+    "htmx.org": "^2.0.11"
+  }
+}
