@@ -1,0 +1,244 @@
+---
+import Layout from "./Layout.astro";
+
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<Layout title={title}>
+  <main class="no-padding">
+    <div class="grid no-space">
+      <div class="s12 l7">
+        <section class="primary large-padding">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 900 900"
+            preserveAspectRatio="xMidYMid slice"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <defs>
+              <pattern
+                id="corridor-grid"
+                width="60"
+                height="60"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M 60 0 L 0 0 0 60"
+                  stroke="#ffffff"
+                  stroke-opacity="0.06"
+                  stroke-width="1"></path>
+              </pattern>
+              <radialGradient id="corridor-glow" cx="78%" cy="22%" r="58%">
+                <stop offset="0%" stop-color="#94f990" stop-opacity="0.22"
+                ></stop>
+                <stop offset="100%" stop-color="#005313" stop-opacity="0"
+                ></stop>
+              </radialGradient>
+            </defs>
+
+            <rect width="900" height="900" fill="url(#corridor-grid)"></rect>
+            <rect width="900" height="900" fill="url(#corridor-glow)"></rect>
+
+            <!-- Curvas topográficas y corredor vial Bolivia - Chile -->
+            <path
+              d="M -60 720 C 140 650, 260 520, 440 460 C 610 403, 730 330, 940 180"
+              stroke="#94f990"
+              stroke-opacity="0.28"
+              stroke-width="3"
+              stroke-dasharray="10 10"></path>
+            <path
+              d="M -40 820 C 170 740, 340 610, 520 550 C 680 496, 790 420, 950 290"
+              stroke="#ffffff"
+              stroke-opacity="0.14"
+              stroke-width="2"></path>
+            <path
+              d="M 120 930 C 260 760, 420 650, 610 580 C 750 528, 830 470, 940 410"
+              stroke="#ffffff"
+              stroke-opacity="0.09"
+              stroke-width="1.5"></path>
+            <path
+              d="M -50 260 C 160 220, 320 310, 480 250 C 630 194, 760 120, 930 60"
+              stroke="#ffffff"
+              stroke-opacity="0.08"
+              stroke-width="1.5"></path>
+
+            <!-- Nodos logísticos del corredor -->
+            <circle cx="195" cy="596" r="24" fill="#94f990" fill-opacity="0.12"
+            ></circle>
+            <circle cx="195" cy="596" r="6" fill="#94f990" fill-opacity="0.7"
+            ></circle>
+
+            <circle cx="440" cy="460" r="30" fill="#94f990" fill-opacity="0.14"
+            ></circle>
+            <circle cx="440" cy="460" r="7" fill="#ffffff" fill-opacity="0.85"
+            ></circle>
+
+            <circle cx="715" cy="326" r="26" fill="#94f990" fill-opacity="0.14"
+            ></circle>
+            <circle cx="715" cy="326" r="6" fill="#94f990" fill-opacity="0.75"
+            ></circle>
+
+            <circle cx="520" cy="550" r="18" fill="#ffffff" fill-opacity="0.08"
+            ></circle>
+            <circle cx="520" cy="550" r="4.5" fill="#ffffff" fill-opacity="0.55"
+            ></circle>
+          </svg>
+
+          <div>
+            <header>
+              <svg
+                width="48"
+                height="48"
+                viewBox="0 0 48 48"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                role="img"
+                aria-label="Logo de LogiCorp"
+              >
+                <rect
+                  x="2"
+                  y="2"
+                  width="44"
+                  height="44"
+                  rx="12"
+                  fill="#ffffff"
+                  fill-opacity="0.14"
+                  stroke="#94f990"
+                  stroke-opacity="0.55"
+                  stroke-width="1.5"></rect>
+                <path
+                  d="M14 13V33H29"
+                  stroke="#ffffff"
+                  stroke-width="4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"></path>
+                <path
+                  d="M23 23L34 15M34 15H26.5M34 15V22.5"
+                  stroke="#94f990"
+                  stroke-width="3.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"></path>
+                <circle cx="34" cy="33" r="3.2" fill="#94f990"></circle>
+              </svg>
+              <div>
+                <h5 class="no-margin bold">LogiCorp</h5>
+                <span class="small-text upper">International S.R.L.</span>
+              </div>
+            </header>
+
+            <div>
+              <h3 class="bold">
+                Transporte internacional por carretera entre Bolivia y Chile.
+              </h3>
+              <p class="large-text">
+                Operamos con flota propia brindando visibilidad en tiempo real,
+                resguardo documental completo y control transparente de costos
+                desde la cotización hasta la entrega final.
+              </p>
+            </div>
+
+            <footer>
+              <p class="small-text no-margin">
+                Corredor binacional: El Alto · Oruro · Santa Cruz ↔ Arica ·
+                Iquique · Antofagasta
+              </p>
+            </footer>
+          </div>
+        </section>
+      </div>
+
+      <div class="s12 l5">
+        <section class="large-padding">
+          <slot />
+        </section>
+      </div>
+    </div>
+  </main>
+</Layout>
+
+<style>
+  main > .grid {
+    min-height: 100dvh;
+  }
+
+  main > .grid > div {
+    display: flex;
+    flex-direction: column;
+  }
+
+  main > .grid > .l7 > section {
+    position: relative;
+    overflow: hidden;
+    flex: 1;
+    display: flex;
+    background: linear-gradient(145deg, #005313 0%, var(--primary) 58%, #168030 100%);
+  }
+
+  main > .grid > .l7 > section > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  main > .grid > .l7 > section > div {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 2.5rem;
+    width: 100%;
+    max-width: 38rem;
+    margin: 0 auto;
+    padding: clamp(1rem, 3vw, 2.5rem) 0;
+  }
+
+  main > .grid > .l7 > section > div > header {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    padding: 0;
+    background: transparent;
+    color: var(--on-primary);
+  }
+
+  main > .grid > .l7 > section > div > header > div > span {
+    letter-spacing: 0.14em;
+    opacity: 0.85;
+  }
+
+  main > .grid > .l7 > section > div > div > h3 {
+    line-height: 1.2;
+    margin-bottom: 1rem;
+  }
+
+  main > .grid > .l7 > section > div > div > p {
+    opacity: 0.92;
+    max-width: 34rem;
+  }
+
+  main > .grid > .l7 > section > div > footer {
+    padding: 0;
+    background: transparent;
+    color: var(--on-primary);
+    opacity: 0.82;
+  }
+
+  main > .grid > .l5 > section {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    background-color: var(--surface);
+  }
+
+  main > .grid > .l5 > section > :global(article) {
+    width: min(100%, 32rem);
+  }
+</style>
