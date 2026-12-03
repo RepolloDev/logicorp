@@ -1,0 +1,269 @@
+erDiagram
+    cliente {
+        entero_grande id_cliente PK
+        texto razon_social
+        texto nit_rut UK
+        texto telefono
+        texto correo_contacto
+        texto direccion
+        estado_cliente estado
+        fecha_hora creado_en
+    }
+
+    usuario {
+        entero_grande id_usuario PK
+        entero_grande id_cliente FK
+        texto nombre
+        texto correo UK
+        texto clave_hash
+        rol_usuario rol
+        logico activo
+        fecha_hora creado_en
+    }
+
+    registro_auditoria {
+        entero_grande id_auditoria PK
+        entero_grande id_usuario FK
+        texto entidad
+        texto id_registro
+        texto accion
+        texto detalle_cambio
+        texto motivo
+        fecha_hora fecha_hora
+    }
+
+    geocerca {
+        entero_grande id_geocerca PK
+        texto codigo UK
+        texto nombre_zona
+        tipo_zona_geocerca tipo_zona
+        texto ciudad_pais
+        texto categoria_operativa
+        decimal latitud_centro
+        decimal longitud_centro
+        decimal radio_metros
+    }
+
+    ruta {
+        entero_grande id_ruta PK
+        texto codigo UK
+        texto nombre
+        decimal distancia_km
+        decimal tarifa_base_usd
+    }
+
+    ruta_geocerca {
+        entero_grande id_ruta PK,FK
+        entero_grande id_geocerca PK,FK
+        entero orden
+    }
+
+    camion {
+        entero_grande id_camion PK
+        texto placa UK
+        texto tipo_unidad
+        decimal capacidad_kg
+        estado_camion estado
+    }
+
+    conductor {
+        entero_grande id_conductor PK
+        texto nombre_completo
+        texto licencia UK
+        texto telefono
+        tipo_vinculacion tipo_vinculacion
+    }
+
+    solicitud_servicio {
+        entero_grande id_solicitud PK
+        entero_grande id_cliente FK
+        entero_grande id_ruta FK
+        entero_grande creado_por FK
+        texto codigo UK
+        tipo_operacion tipo_operacion
+        modalidad_carga modalidad
+        decimal peso_kg
+        entero cantidad_bultos
+        decimal ppi_usd
+        decimal pi_usd
+        texto notas_acuerdo
+        texto motivo_rechazo
+        estado_solicitud estado
+        fecha_hora fecha_creacion
+    }
+
+    viaje {
+        entero_grande id_viaje PK
+        entero_grande id_ruta FK
+        entero_grande id_camion FK
+        entero_grande id_conductor FK
+        texto codigo UK
+        modalidad_carga modalidad
+        texto nro_crt
+        texto nro_mic_dta
+        fecha_hora fecha_salida
+        texto motivo_cancelacion
+        estado_viaje estado
+    }
+
+    envio {
+        entero_grande id_envio PK
+        entero_grande id_cliente FK
+        entero_grande id_solicitud FK,UK
+        entero_grande id_ruta FK
+        entero_grande id_viaje FK
+        texto codigo_seguimiento UK
+        tipo_operacion tipo_operacion
+        modalidad_carga modalidad
+        decimal peso_kg
+        entero cantidad_bultos
+        estado_envio estado
+        estado_envio estado_previo_pausa
+        fecha_hora fecha_creacion
+    }
+
+    documento_envio {
+        entero_grande id_documento PK
+        entero_grande id_envio FK
+        entero_grande subido_por FK
+        tipo_documento_envio tipo
+        texto nombre_archivo
+        texto ruta_archivo
+        logico visible_cliente
+        fecha_hora fecha_subida
+    }
+
+    gasto_imprevisto {
+        entero_grande id_gasto PK
+        entero_grande id_envio FK
+        entero_grande registrado_por FK
+        texto concepto
+        decimal monto_usd
+        logico es_facturable_cliente
+        texto ruta_respaldo
+        fecha_hora fecha_hora
+    }
+
+    factura {
+        entero_grande id_factura PK
+        entero_grande id_envio FK,UK
+        entero_grande emitida_por FK
+        texto numero_factura UK
+        decimal precio_acordado_usd
+        decimal costo_interno_base_usd
+        estado_cobro_factura estado_cobro
+        texto referencia_pago
+        texto motivo_estado
+        fecha_hora fecha_emision
+    }
+
+    tramite_aduanero {
+        entero_grande id_tramite PK
+        entero_grande id_envio FK,UK
+        texto aduana
+        tipo_documento_aduana tipo_documento
+        texto nro_documento
+        canal_aduana canal
+        estado_tramite_aduana estado
+        texto ruta_archivo
+        texto observaciones
+        fecha_hora fecha_ingreso
+    }
+
+    bahia_transito {
+        entero_grande id_bahia PK
+        texto recinto_cfs
+        texto codigo_bahia
+        estado_bahia estado
+    }
+
+    movimiento_almacen {
+        entero_grande id_movimiento PK
+        entero_grande id_envio FK
+        entero_grande id_bahia FK
+        entero_grande registrado_por FK
+        tipo_movimiento_almacen tipo_movimiento
+        decimal peso_bascula_kg
+        entero bultos_recibidos
+        logico precinto_intacto
+        texto ruta_comprobante_entrega
+        texto receptor_entrega
+        texto observaciones
+        fecha_hora fecha_hora
+    }
+
+    punto_gps {
+        entero_grande id_punto PK
+        entero_grande id_viaje FK
+        entero_grande id_geocerca FK
+        decimal latitud
+        decimal longitud
+        decimal velocidad_kmh
+        decimal progreso_ruta_pct
+        decimal desvio_km
+        fecha_hora marca_tiempo
+    }
+
+    hito_seguimiento {
+        entero_grande id_hito PK
+        entero_grande id_envio FK
+        entero_grande id_usuario FK
+        modulo_hito modulo
+        origen_hito origen_hito
+        texto descripcion
+        logico visible_cliente
+        fecha_hora fecha_hora
+    }
+
+    alerta {
+        entero_grande id_alerta PK
+        entero_grande id_envio FK
+        entero_grande id_viaje FK
+        entero_grande resuelta_por FK
+        tipo_alerta tipo_alerta
+        severidad_alerta severidad
+        texto titulo
+        texto mensaje
+        decimal latitud
+        decimal longitud
+        logico resuelta
+        texto motivo_resolucion
+        fecha_hora resuelta_en
+        fecha_hora fecha_hora
+    }
+
+    cliente |o--o{ usuario : "posee cuentas"
+    usuario |o--o{ registro_auditoria : "registra"
+    usuario |o--o{ solicitud_servicio : "crea"
+    usuario |o--o{ documento_envio : "sube"
+    usuario |o--o{ gasto_imprevisto : "declara"
+    usuario |o--o{ factura : "emite"
+    usuario |o--o{ movimiento_almacen : "opera"
+    usuario |o--o{ hito_seguimiento : "origina"
+    usuario |o--o{ alerta : "resuelve"
+
+    cliente ||--o{ solicitud_servicio : "solicita"
+    ruta ||--o{ solicitud_servicio : "cotiza"
+    solicitud_servicio |o--o| envio : "consolida en"
+    cliente ||--o{ envio : "contrata"
+    ruta ||--o{ envio : "define"
+
+    ruta ||--|{ ruta_geocerca : "secuencia"
+    geocerca ||--o{ ruta_geocerca : "integra"
+
+    ruta ||--o{ viaje : "recorre"
+    conductor ||--o{ viaje : "conduce"
+    camion ||--o{ viaje : "realiza"
+    viaje |o--o{ envio : "agrupa"
+    viaje ||--o{ punto_gps : "transmite"
+    geocerca |o--o{ punto_gps : "detecta"
+    viaje |o--o{ alerta : "genera"
+
+    envio ||--o{ documento_envio : "adjunta"
+    envio ||--o{ gasto_imprevisto : "incurre"
+    envio ||--o| factura : "liquida en"
+    envio ||--o| tramite_aduanero : "cursa"
+    envio ||--o{ movimiento_almacen : "registra"
+    bahia_transito |o--o{ movimiento_almacen : "aloja"
+    envio ||--o{ hito_seguimiento : "traza"
+    envio |o--o{ alerta : "dispara"

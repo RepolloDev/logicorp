@@ -1,0 +1,299 @@
+@startuml
+top to bottom direction
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam linetype ortho
+skinparam nodesep 28
+skinparam ranksep 42
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 13
+
+entity cliente {
+  * id_cliente : EnteroGrande <<CP>>
+  --
+  * razon_social : Texto
+  * nit_rut : Texto <<UNICO>>
+  telefono : Texto
+  correo_contacto : Texto
+  direccion : Texto
+  * estado : estado_cliente
+  * creado_en : FechaHora
+}
+
+entity usuario {
+  * id_usuario : EnteroGrande <<CP>>
+  --
+  id_cliente : EnteroGrande <<CF>>
+  * nombre : Texto
+  * correo : Texto <<UNICO>>
+  * clave_hash : Texto
+  * rol : rol_usuario
+  * activo : Logico
+  * creado_en : FechaHora
+}
+
+entity registro_auditoria {
+  * id_auditoria : EnteroGrande <<CP>>
+  --
+  id_usuario : EnteroGrande <<CF>>
+  * entidad : Texto
+  * id_registro : Texto
+  * accion : Texto
+  * detalle_cambio : Texto
+  motivo : Texto
+  * fecha_hora : FechaHora
+}
+
+entity geocerca {
+  * id_geocerca : EnteroGrande <<CP>>
+  --
+  * codigo : Texto <<UNICO>>
+  * nombre_zona : Texto
+  * tipo_zona : tipo_zona_geocerca
+  * ciudad_pais : Texto
+  categoria_operativa : Texto
+  * latitud_centro : Decimal
+  * longitud_centro : Decimal
+  * radio_metros : Decimal
+}
+
+entity ruta {
+  * id_ruta : EnteroGrande <<CP>>
+  --
+  * codigo : Texto <<UNICO>>
+  * nombre : Texto
+  * distancia_km : Decimal
+  * tarifa_base_usd : Decimal
+}
+
+entity ruta_geocerca {
+  * id_ruta : EnteroGrande <<CP, CF>>
+  * id_geocerca : EnteroGrande <<CP, CF>>
+  --
+  * orden : Entero
+}
+
+entity camion {
+  * id_camion : EnteroGrande <<CP>>
+  --
+  * placa : Texto <<UNICO>>
+  * tipo_unidad : Texto
+  * capacidad_kg : Decimal
+  * estado : estado_camion
+}
+
+entity conductor {
+  * id_conductor : EnteroGrande <<CP>>
+  --
+  * nombre_completo : Texto
+  * licencia : Texto <<UNICO>>
+  * telefono : Texto
+  * tipo_vinculacion : tipo_vinculacion
+}
+
+entity solicitud_servicio {
+  * id_solicitud : EnteroGrande <<CP>>
+  --
+  * id_cliente : EnteroGrande <<CF>>
+  * id_ruta : EnteroGrande <<CF>>
+  creado_por : EnteroGrande <<CF>>
+  * codigo : Texto <<UNICO>>
+  * tipo_operacion : tipo_operacion
+  * modalidad : modalidad_carga
+  * peso_kg : Decimal
+  * cantidad_bultos : Entero
+  ppi_usd : Decimal
+  pi_usd : Decimal
+  notas_acuerdo : Texto
+  motivo_rechazo : Texto
+  * estado : estado_solicitud
+  * fecha_creacion : FechaHora
+}
+
+entity viaje {
+  * id_viaje : EnteroGrande <<CP>>
+  --
+  * id_ruta : EnteroGrande <<CF>>
+  * id_camion : EnteroGrande <<CF>>
+  * id_conductor : EnteroGrande <<CF>>
+  * codigo : Texto <<UNICO>>
+  * modalidad : modalidad_carga
+  * nro_crt : Texto
+  * nro_mic_dta : Texto
+  * fecha_salida : FechaHora
+  motivo_cancelacion : Texto
+  * estado : estado_viaje
+}
+
+entity envio {
+  * id_envio : EnteroGrande <<CP>>
+  --
+  * id_cliente : EnteroGrande <<CF>>
+  id_solicitud : EnteroGrande <<CF, UNICO>>
+  * id_ruta : EnteroGrande <<CF>>
+  id_viaje : EnteroGrande <<CF>>
+  * codigo_seguimiento : Texto <<UNICO>>
+  * tipo_operacion : tipo_operacion
+  * modalidad : modalidad_carga
+  * peso_kg : Decimal
+  * cantidad_bultos : Entero
+  * estado : estado_envio
+  estado_previo_pausa : estado_envio
+  * fecha_creacion : FechaHora
+}
+
+entity documento_envio {
+  * id_documento : EnteroGrande <<CP>>
+  --
+  * id_envio : EnteroGrande <<CF>>
+  subido_por : EnteroGrande <<CF>>
+  * tipo : tipo_documento_envio
+  * nombre_archivo : Texto
+  * ruta_archivo : Texto
+  * visible_cliente : Logico
+  * fecha_subida : FechaHora
+}
+
+entity gasto_imprevisto {
+  * id_gasto : EnteroGrande <<CP>>
+  --
+  * id_envio : EnteroGrande <<CF>>
+  registrado_por : EnteroGrande <<CF>>
+  * concepto : Texto
+  * monto_usd : Decimal
+  * es_facturable_cliente : Logico
+  ruta_respaldo : Texto
+  * fecha_hora : FechaHora
+}
+
+entity factura {
+  * id_factura : EnteroGrande <<CP>>
+  --
+  * id_envio : EnteroGrande <<CF, UNICO>>
+  emitida_por : EnteroGrande <<CF>>
+  numero_factura : Texto <<UNICO>>
+  * precio_acordado_usd : Decimal
+  * costo_interno_base_usd : Decimal
+  * estado_cobro : estado_cobro_factura
+  referencia_pago : Texto
+  motivo_estado : Texto
+  fecha_emision : FechaHora
+}
+
+entity tramite_aduanero {
+  * id_tramite : EnteroGrande <<CP>>
+  --
+  * id_envio : EnteroGrande <<CF, UNICO>>
+  * aduana : Texto
+  * tipo_documento : tipo_documento_aduana
+  * nro_documento : Texto
+  * canal : canal_aduana
+  * estado : estado_tramite_aduana
+  ruta_archivo : Texto
+  observaciones : Texto
+  * fecha_ingreso : FechaHora
+}
+
+entity bahia_transito {
+  * id_bahia : EnteroGrande <<CP>>
+  --
+  * recinto_cfs : Texto
+  * codigo_bahia : Texto
+  * estado : estado_bahia
+}
+
+entity movimiento_almacen {
+  * id_movimiento : EnteroGrande <<CP>>
+  --
+  * id_envio : EnteroGrande <<CF>>
+  id_bahia : EnteroGrande <<CF>>
+  registrado_por : EnteroGrande <<CF>>
+  * tipo_movimiento : tipo_movimiento_almacen
+  peso_bascula_kg : Decimal
+  bultos_recibidos : Entero
+  precinto_intacto : Logico
+  ruta_comprobante_entrega : Texto
+  receptor_entrega : Texto
+  observaciones : Texto
+  * fecha_hora : FechaHora
+}
+
+entity punto_gps {
+  * id_punto : EnteroGrande <<CP>>
+  --
+  * id_viaje : EnteroGrande <<CF>>
+  id_geocerca : EnteroGrande <<CF>>
+  * latitud : Decimal
+  * longitud : Decimal
+  * velocidad_kmh : Decimal
+  progreso_ruta_pct : Decimal
+  desvio_km : Decimal
+  * marca_tiempo : FechaHora
+}
+
+entity hito_seguimiento {
+  * id_hito : EnteroGrande <<CP>>
+  --
+  * id_envio : EnteroGrande <<CF>>
+  id_usuario : EnteroGrande <<CF>>
+  * modulo : modulo_hito
+  * origen_hito : origen_hito
+  * descripcion : Texto
+  * visible_cliente : Logico
+  * fecha_hora : FechaHora
+}
+
+entity alerta {
+  * id_alerta : EnteroGrande <<CP>>
+  --
+  id_envio : EnteroGrande <<CF>>
+  id_viaje : EnteroGrande <<CF>>
+  resuelta_por : EnteroGrande <<CF>>
+  * tipo_alerta : tipo_alerta
+  * severidad : severidad_alerta
+  * titulo : Texto
+  * mensaje : Texto
+  latitud : Decimal
+  longitud : Decimal
+  * resuelta : Logico
+  motivo_resolucion : Texto
+  resuelta_en : FechaHora
+  * fecha_hora : FechaHora
+}
+
+cliente |o--o{ usuario : "posee cuentas"
+usuario |o--o{ registro_auditoria : "registra"
+usuario |o--o{ solicitud_servicio : "crea"
+usuario |o--o{ documento_envio : "sube"
+usuario |o--o{ gasto_imprevisto : "declara"
+usuario |o--o{ factura : "emite"
+usuario |o--o{ movimiento_almacen : "opera"
+usuario |o--o{ hito_seguimiento : "origina"
+usuario |o--o{ alerta : "resuelve"
+
+cliente ||--o{ solicitud_servicio : "solicita"
+ruta ||--o{ solicitud_servicio : "cotiza"
+solicitud_servicio |o--o| envio : "consolida en"
+cliente ||--o{ envio : "contrata"
+ruta ||--o{ envio : "define"
+
+ruta ||--|{ ruta_geocerca : "secuencia"
+geocerca ||--o{ ruta_geocerca : "integra"
+
+ruta ||--o{ viaje : "recorre"
+conductor ||--o{ viaje : "conduce"
+camion ||--o{ viaje : "realiza"
+viaje |o--o{ envio : "agrupa"
+viaje ||--o{ punto_gps : "transmite"
+geocerca |o--o{ punto_gps : "detecta"
+viaje |o--o{ alerta : "genera"
+
+envio ||--o{ documento_envio : "adjunta"
+envio ||--o{ gasto_imprevisto : "incurre"
+envio ||--o| factura : "liquida en"
+envio ||--o| tramite_aduanero : "cursa"
+envio ||--o{ movimiento_almacen : "registra"
+bahia_transito |o--o{ movimiento_almacen : "aloja"
+envio ||--o{ hito_seguimiento : "traza"
+envio |o--o{ alerta : "dispara"
+@enduml
