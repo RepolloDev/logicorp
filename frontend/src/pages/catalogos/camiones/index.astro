@@ -1,0 +1,21 @@
+---
+import CamionesView from "@components/catalogos/CamionesView";
+import CatalogCreateButton from "@components/catalogos/CatalogCreateButton";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const camiones = await dataMiddleware.catalogos.camiones();
+---
+
+<SidebarLayout title="Camiones" pageTitle="Catálogo de Camiones">
+  <CatalogCreateButton
+    slot="actions"
+    client:load
+    kind="camion"
+    label="Nuevo camión"
+    icon="add"
+    roles={["admin", "operador_interno"]}
+  />
+
+  <CamionesView client:load initialCamiones={camiones} />
+</SidebarLayout>

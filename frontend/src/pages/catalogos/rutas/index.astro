@@ -1,0 +1,40 @@
+---
+import CatalogCreateButton from "@components/catalogos/CatalogCreateButton";
+import RutasGeocercasView from "@components/catalogos/RutasGeocercasView";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const [rutas, geocercas] = await Promise.all([
+  dataMiddleware.rutas.list(),
+  dataMiddleware.rutas.geocercas(),
+]);
+---
+
+<SidebarLayout
+  title="Rutas y Geocercas"
+  pageTitle="Catálogo de Rutas y Geocercas"
+>
+  <div slot="actions" class="row small-space">
+    <CatalogCreateButton
+      client:load
+      kind="geocerca"
+      label="Nueva geocerca"
+      icon="radar"
+      variant="border"
+      roles={["admin"]}
+    />
+    <CatalogCreateButton
+      client:load
+      kind="ruta"
+      label="Nueva ruta"
+      icon="add"
+      roles={["admin"]}
+    />
+  </div>
+
+  <RutasGeocercasView
+    client:load
+    initialRutas={rutas}
+    initialGeocercas={geocercas}
+  />
+</SidebarLayout>

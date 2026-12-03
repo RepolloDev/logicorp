@@ -1,0 +1,42 @@
+---
+import type { BreadcrumbItem } from "@lib/navigation";
+
+interface Props {
+  items: BreadcrumbItem[];
+}
+
+const { items } = Astro.props;
+---
+
+{
+  items.length > 0 && (
+    <nav class="lc-breadcrumbs" aria-label="Ruta de navegación">
+      {items.map((item, idx) => {
+        const isLast = idx === items.length - 1;
+        return (
+          <>
+            {idx > 0 && (
+              <i class="lc-breadcrumbs-sep" aria-hidden="true">
+                chevron_right
+              </i>
+            )}
+            {item.href && !isLast ? (
+              <a href={item.href}>
+                {idx === 0 && (
+                  <i class="tiny" aria-hidden="true">
+                    home
+                  </i>
+                )}
+                <span>{item.label}</span>
+              </a>
+            ) : (
+              <span class="lc-breadcrumbs-current" aria-current="page">
+                {item.label}
+              </span>
+            )}
+          </>
+        );
+      })}
+    </nav>
+  )
+}

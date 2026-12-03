@@ -1,0 +1,23 @@
+---
+interface Props {
+  icon: string;
+  title: string;
+  description: string;
+  backHref: string;
+  backLabel: string;
+}
+
+const { icon, title, description, backHref, backLabel } = Astro.props;
+---
+
+<article class="no-elevate border small-round large-padding surface-container-lowest center-align">
+  <i class="extra primary-text">{icon}</i>
+  <h5 class="bold">{title}</h5>
+  <p class="small-text" style="opacity: 0.78;">
+    {description}
+  </p>
+  <a href={backHref} class="button primary small-round">
+    <i>arrow_back</i>
+    <span>{backLabel}</span>
+  </a>
+</article>

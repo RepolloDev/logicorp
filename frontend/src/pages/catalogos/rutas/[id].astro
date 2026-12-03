@@ -1,0 +1,58 @@
+---
+import DetalleRutaView from "@components/catalogos/DetalleRutaView";
+import NotFoundCard from "@components/ui/NotFoundCard.astro";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const id = Number(Astro.params.id ?? "");
+const [ruta, geocercas] = await Promise.all([
+  Number.isFinite(id)
+    ? dataMiddleware.catalogos.getRutaById(id)
+    : Promise.resolve(null),
+  dataMiddleware.rutas.geocercas(),
+]);
+
+if (!ruta) {
+  Astro.response.status = 404;
+}
+
+const breadcrumbs = [
+  { label: "Inicio", href: "/tablero" },
+  { label: "Catálogos", href: "/catalogos/clientes" },
+  { label: "Rutas y Geocercas", href: "/catalogos/rutas" },
+  { label: ruta ? ruta.codigo : "No encontrada" },
+];
+---
+
+<SidebarLayout
+  title={ruta ? ruta.codigo : "Ruta no encontrada"}
+  pageTitle={ruta ? `Ruta · ${ruta.codigo}` : "Ruta no encontrada"}
+  breadcrumbs={breadcrumbs}
+>
+  <a
+    slot="actions"
+    href="/catalogos/rutas"
+    class="button border small-round"
+  >
+    <i>arrow_back</i>
+    <span>Volver a rutas</span>
+  </a>
+
+  {
+    ruta ? (
+      <DetalleRutaView
+        client:load
+        initialRuta={ruta}
+        geocercas={geocercas}
+      />
+    ) : (
+      <NotFoundCard
+        icon="route"
+        title="Ruta no encontrada"
+        description="El corredor solicitado no existe o fue eliminado del catálogo."
+        backHref="/catalogos/rutas"
+        backLabel="Volver a rutas"
+      />
+    )
+  }
+</SidebarLayout>

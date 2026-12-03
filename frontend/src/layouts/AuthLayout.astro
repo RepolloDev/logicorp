@@ -1,0 +1,79 @@
+---
+import BaseLayout from "@layouts/BaseLayout.astro";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = "Acceso al sistema de operaciones de LogiCorp",
+} = Astro.props;
+---
+
+<BaseLayout title={`${title} | LogiCorp`} description={description}>
+  <aside
+    class="primary"
+    transition:name="auth-hero"
+    transition:persist="auth-hero"
+    transition:animate="none"
+    style="position: fixed; inset: 0 auto 0 0; inline-size: 46%; block-size: 100dvh; display: flex; flex-direction: column; justify-content: space-between; padding: 3rem; z-index: 10;"
+  >
+    <div class="row small-space">
+      <div
+        class="small-round small-padding surface-container-lowest primary-text"
+        style="display: inline-flex;"
+      >
+        <i>local_shipping</i>
+      </div>
+      <div>
+        <h5 class="no-margin bold">LogiCorp International</h5>
+        <span class="small-text">Corredor logístico Bolivia - Chile</span>
+      </div>
+    </div>
+
+    <div>
+      <h3 class="bold" style="line-height: 1.2;">
+        Control de carga FCL y LCL
+      </h3>
+      <div class="small-space"></div>
+      <p style="max-inline-size: 32rem; opacity: 0.92;">
+        Solicitudes comerciales, despachos, tránsito fronterizo, almacén CFS y
+        seguimiento satelital en el corredor Bolivia - Chile.
+      </p>
+
+      <div class="medium-space"></div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.65rem; opacity: 0.92;">
+        <div class="row small-space">
+          <i>verified</i>
+          <span class="small-text">Seguimiento puerta a puerta en puertos de Arica, Iquique y Antofagasta</span>
+        </div>
+        <div class="row small-space">
+          <i>gavel</i>
+          <span class="small-text">Control aduanero integrado en Tambo Quemado, Pisiga y Avaroa</span>
+        </div>
+        <div class="row small-space">
+          <i>warehouse</i>
+          <span class="small-text">Almacenes propios CFS en El Alto, Oruro y Santa Cruz</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="small-text" style="opacity: 0.85;">
+      Arica · Iquique · Antofagasta · Tambo Quemado · Pisiga · El Alto · Oruro · Santa Cruz
+    </div>
+  </aside>
+
+  <main
+    class="surface"
+    transition:name="auth-main"
+    transition:animate="none"
+    style="margin-inline-start: 46%; min-block-size: 100dvh; display: flex; align-items: center; justify-content: center; padding: 3.5rem 4rem;"
+  >
+    <div style="inline-size: 100%; max-inline-size: 28rem;">
+      <slot />
+    </div>
+  </main>
+</BaseLayout>

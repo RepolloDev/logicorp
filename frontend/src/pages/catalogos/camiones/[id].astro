@@ -1,0 +1,51 @@
+---
+import DetalleCamionView from "@components/catalogos/DetalleCamionView";
+import NotFoundCard from "@components/ui/NotFoundCard.astro";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const id = Number(Astro.params.id ?? "");
+const camion = Number.isFinite(id)
+  ? await dataMiddleware.catalogos.getCamionById(id)
+  : null;
+
+if (!camion) {
+  Astro.response.status = 404;
+}
+
+const breadcrumbs = [
+  { label: "Inicio", href: "/tablero" },
+  { label: "Catálogos", href: "/catalogos/clientes" },
+  { label: "Camiones", href: "/catalogos/camiones" },
+  { label: camion ? camion.placa : "No encontrado" },
+];
+---
+
+<SidebarLayout
+  title={camion ? camion.placa : "Camión no encontrado"}
+  pageTitle={camion ? `Camión · ${camion.placa}` : "Camión no encontrado"}
+  breadcrumbs={breadcrumbs}
+>
+  <a
+    slot="actions"
+    href="/catalogos/camiones"
+    class="button border small-round"
+  >
+    <i>arrow_back</i>
+    <span>Volver a camiones</span>
+  </a>
+
+  {
+    camion ? (
+      <DetalleCamionView client:load initialCamion={camion} />
+    ) : (
+      <NotFoundCard
+        icon="local_shipping"
+        title="Camión no encontrado"
+        description="La unidad solicitada no existe o fue eliminada de la flota."
+        backHref="/catalogos/camiones"
+        backLabel="Volver a camiones"
+      />
+    )
+  }
+</SidebarLayout>

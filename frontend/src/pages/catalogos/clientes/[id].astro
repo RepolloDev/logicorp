@@ -1,0 +1,51 @@
+---
+import DetalleClienteView from "@components/catalogos/DetalleClienteView";
+import NotFoundCard from "@components/ui/NotFoundCard.astro";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const id = Number(Astro.params.id ?? "");
+const cliente = Number.isFinite(id)
+  ? await dataMiddleware.catalogos.getClienteById(id)
+  : null;
+
+if (!cliente) {
+  Astro.response.status = 404;
+}
+
+const breadcrumbs = [
+  { label: "Inicio", href: "/tablero" },
+  { label: "Catálogos", href: "/catalogos/clientes" },
+  { label: "Clientes", href: "/catalogos/clientes" },
+  { label: cliente ? cliente.razonSocial : "No encontrado" },
+];
+---
+
+<SidebarLayout
+  title={cliente ? cliente.razonSocial : "Cliente no encontrado"}
+  pageTitle={cliente ? `Cliente · ${cliente.razonSocial}` : "Cliente no encontrado"}
+  breadcrumbs={breadcrumbs}
+>
+  <a
+    slot="actions"
+    href="/catalogos/clientes"
+    class="button border small-round"
+  >
+    <i>arrow_back</i>
+    <span>Volver a clientes</span>
+  </a>
+
+  {
+    cliente ? (
+      <DetalleClienteView client:load initialCliente={cliente} />
+    ) : (
+      <NotFoundCard
+        icon="person_search"
+        title="Cliente no encontrado"
+        description="El cliente solicitado no existe o fue eliminado del catálogo."
+        backHref="/catalogos/clientes"
+        backLabel="Volver a clientes"
+      />
+    )
+  }
+</SidebarLayout>

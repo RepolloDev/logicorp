@@ -1,0 +1,55 @@
+---
+import EnvioDetalleView from "@components/islands/EnvioDetalleView";
+import NotFoundCard from "@components/ui/NotFoundCard.astro";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const rawId = Astro.params.id ?? "";
+const [envio, geocercas] = await Promise.all([
+  dataMiddleware.envios.getById(rawId),
+  dataMiddleware.rutas.geocercas(),
+]);
+
+if (!envio) {
+  Astro.response.status = 404;
+}
+
+const pageTitle = envio
+  ? `Detalles del Envío · ${envio.codigo}`
+  : "Envío no encontrado";
+
+const breadcrumbs = [
+  { label: "Inicio", href: "/tablero" },
+  { label: "Envíos", href: "/envios" },
+  { label: envio ? envio.codigo : "No encontrado" },
+];
+---
+
+<SidebarLayout
+  title={envio ? envio.codigo : "Envío no encontrado"}
+  pageTitle={pageTitle}
+  breadcrumbs={breadcrumbs}
+>
+  <a slot="actions" href="/envios" class="button border small-round">
+    <i>arrow_back</i>
+    <span>Volver a envíos</span>
+  </a>
+
+  {
+    envio ? (
+      <EnvioDetalleView
+        client:load
+        initialEnvio={envio}
+        geocercas={geocercas}
+      />
+    ) : (
+      <NotFoundCard
+        icon="search_off"
+        title="No encontramos el envío solicitado"
+        description="Verifica el código de seguimiento o regresa al listado de envíos."
+        backHref="/envios"
+        backLabel="Ir a envíos"
+      />
+    )
+  }
+</SidebarLayout>

@@ -1,0 +1,15 @@
+---
+import AuditoriaView from "@components/catalogos/AuditoriaView";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const registros = await dataMiddleware.catalogos.auditoria();
+---
+
+<SidebarLayout title="Auditoría" pageTitle="Registro de Auditoría">
+  <span slot="actions" class="badge none small-round surface-container-highest">
+    Solo lectura · {registros.length} eventos
+  </span>
+
+  <AuditoriaView client:load initialRegistros={registros} />
+</SidebarLayout>

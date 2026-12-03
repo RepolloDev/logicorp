@@ -1,0 +1,80 @@
+---
+import RoleActionLink from "@components/islands/RoleActionLink";
+import TableroInteractive from "@components/islands/TableroInteractive";
+import MetricCard from "@components/ui/MetricCard.astro";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const [resumen, rutas, geocercas] = await Promise.all([
+  dataMiddleware.tablero.getResumen(),
+  dataMiddleware.rutas.list(),
+  dataMiddleware.rutas.geocercas(),
+]);
+---
+
+<SidebarLayout title="Tablero Operativo" pageTitle="Tablero Operativo">
+  <RoleActionLink
+    slot="actions"
+    client:load
+    label="Ir a solicitudes"
+    icon="request_quote"
+    href="/solicitudes"
+    allowedRoles={["operador_interno", "admin"]}
+  />
+
+  <section class="grid" aria-label="Indicadores operativos">
+    <div class="s3">
+      <MetricCard
+        title="En tránsito"
+        value={resumen.kpisOperativos.enTransito}
+        description="Envíos activos en carretera Bolivia - Chile"
+        icon="local_shipping"
+        tone="primary"
+        actionLabel="Ver viajes"
+        actionHref="/viajes"
+      />
+    </div>
+    <div class="s3">
+      <MetricCard
+        title="Retenidos en aduana"
+        value={resumen.kpisOperativos.retenidosAduana}
+        description="En aforo o espera de levante fronterizo"
+        icon="gavel"
+        tone="error"
+        actionLabel="Revisar envíos"
+        actionHref="/envios"
+      />
+    </div>
+    <div class="s3">
+      <MetricCard
+        title="Almacén / Cuarentena"
+        value={resumen.kpisOperativos.almacenCuarentena}
+        description="Cargas en bahías CFS o revisión de ingreso"
+        icon="warehouse"
+        tone="secondary"
+        actionLabel="Ir a almacén"
+        actionHref="/almacen"
+      />
+    </div>
+    <div class="s3">
+      <MetricCard
+        title="Entregados POD"
+        value={resumen.kpisOperativos.entregadosPod}
+        description="Despachos cerrados con comprobante firmado"
+        icon="task_alt"
+        tone="tertiary"
+        actionLabel="Ver historial"
+        actionHref="/envios"
+      />
+    </div>
+  </section>
+
+  <TableroInteractive
+    client:load
+    finanzas={resumen.kpisFinancieros}
+    rutas={rutas}
+    geocercas={geocercas}
+    viajesEnRuta={resumen.viajesEnRuta}
+    initialAlerts={resumen.alertasActivas}
+  />
+</SidebarLayout>

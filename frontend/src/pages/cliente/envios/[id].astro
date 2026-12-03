@@ -1,0 +1,44 @@
+---
+import ClienteEnvioDetalleView from "@components/cliente/ClienteEnvioDetalleView";
+import NotFoundCard from "@components/ui/NotFoundCard.astro";
+import { dataMiddleware } from "@data/index";
+import ClienteLayout from "@layouts/ClienteLayout.astro";
+
+const rawId = Astro.params.id ?? "";
+const [envio, geocercas] = await Promise.all([
+  dataMiddleware.cliente.getEnvioById(rawId),
+  dataMiddleware.rutas.geocercas(),
+]);
+
+if (!envio) {
+  Astro.response.status = 404;
+}
+---
+
+<ClienteLayout
+  title={envio ? envio.codigo : "Envío no encontrado"}
+  pageTitle={envio ? `Seguimiento · ${envio.codigo}` : "Envío no encontrado"}
+>
+  <a slot="actions" href="/cliente/envios" class="button border small-round">
+    <i>arrow_back</i>
+    <span>Volver a mis envíos</span>
+  </a>
+
+  {
+    envio ? (
+      <ClienteEnvioDetalleView
+        client:load
+        initialEnvio={envio}
+        geocercas={geocercas}
+      />
+    ) : (
+      <NotFoundCard
+        icon="inventory_2"
+        title="Envío no encontrado"
+        description="El envío solicitado no existe o no pertenece a tu cuenta empresarial."
+        backHref="/cliente/envios"
+        backLabel="Volver a mis envíos"
+      />
+    )
+  }
+</ClienteLayout>

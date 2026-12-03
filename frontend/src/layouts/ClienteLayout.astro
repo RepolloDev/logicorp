@@ -1,0 +1,82 @@
+---
+import ClienteSidebarShell from "@components/cliente/ClienteSidebarShell";
+import PageHeader from "@components/layout/PageHeader.astro";
+import BaseLayout from "@layouts/BaseLayout.astro";
+import type { BreadcrumbItem } from "@lib/navigation";
+
+interface Props {
+  title: string;
+  pageTitle?: string;
+  subtitle?: string;
+  description?: string;
+  breadcrumbs?: BreadcrumbItem[];
+}
+
+const {
+  title,
+  pageTitle = title,
+  subtitle,
+  description,
+  breadcrumbs,
+} = Astro.props;
+
+const currentPath = Astro.url.pathname;
+const cleanPath = currentPath.replace(/\/+$/, "") || "/cliente";
+
+function buildClientBreadcrumbs(path: string, current: string): BreadcrumbItem[] {
+  if (path === "/cliente") {
+    return [{ label: "Portal Cliente", href: "/cliente" }, { label: "Tablero" }];
+  }
+  if (path === "/cliente/solicitudes") {
+    return [
+      { label: "Portal Cliente", href: "/cliente" },
+      { label: "Mis solicitudes" },
+    ];
+  }
+  if (path === "/cliente/envios") {
+    return [
+      { label: "Portal Cliente", href: "/cliente" },
+      { label: "Mis envíos" },
+    ];
+  }
+  return [
+    { label: "Portal Cliente", href: "/cliente" },
+    { label: "Mis envíos", href: "/cliente/envios" },
+    { label: current },
+  ];
+}
+
+const resolvedBreadcrumbs =
+  breadcrumbs ?? buildClientBreadcrumbs(cleanPath, title);
+const hasActions = Astro.slots.has("actions");
+---
+
+<BaseLayout title={`${title} | Portal Cliente LogiCorp`} description={description}>
+  <slot name="head" slot="head" />
+
+  <div
+    class="lc-sidebar-host"
+    transition:name="cliente-sidebar"
+    transition:persist="cliente-sidebar"
+    transition:animate="none"
+  >
+    <ClienteSidebarShell client:load currentPath={currentPath} />
+  </div>
+
+  <main
+    class="no-padding"
+    transition:name="app-main"
+    transition:animate="none"
+  >
+    <PageHeader
+      title={pageTitle}
+      subtitle={subtitle}
+      breadcrumbs={resolvedBreadcrumbs}
+    >
+      {hasActions && <slot name="actions" slot="actions" />}
+    </PageHeader>
+    <div class="large-padding">
+      <slot />
+    </div>
+  </main>
+</BaseLayout>

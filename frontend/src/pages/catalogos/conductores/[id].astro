@@ -1,0 +1,53 @@
+---
+import DetalleConductorView from "@components/catalogos/DetalleConductorView";
+import NotFoundCard from "@components/ui/NotFoundCard.astro";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const id = Number(Astro.params.id ?? "");
+const conductor = Number.isFinite(id)
+  ? await dataMiddleware.catalogos.getConductorById(id)
+  : null;
+
+if (!conductor) {
+  Astro.response.status = 404;
+}
+
+const breadcrumbs = [
+  { label: "Inicio", href: "/tablero" },
+  { label: "Catálogos", href: "/catalogos/clientes" },
+  { label: "Conductores", href: "/catalogos/conductores" },
+  { label: conductor ? conductor.nombre : "No encontrado" },
+];
+---
+
+<SidebarLayout
+  title={conductor ? conductor.nombre : "Conductor no encontrado"}
+  pageTitle={
+    conductor ? `Conductor · ${conductor.nombre}` : "Conductor no encontrado"
+  }
+  breadcrumbs={breadcrumbs}
+>
+  <a
+    slot="actions"
+    href="/catalogos/conductores"
+    class="button border small-round"
+  >
+    <i>arrow_back</i>
+    <span>Volver a conductores</span>
+  </a>
+
+  {
+    conductor ? (
+      <DetalleConductorView client:load initialConductor={conductor} />
+    ) : (
+      <NotFoundCard
+        icon="badge"
+        title="Conductor no encontrado"
+        description="El conductor solicitado no existe o fue eliminado del catálogo."
+        backHref="/catalogos/conductores"
+        backLabel="Volver a conductores"
+      />
+    )
+  }
+</SidebarLayout>

@@ -1,0 +1,24 @@
+---
+import AlmacenView from "@components/almacen/AlmacenView";
+import CatalogCreateButton from "@components/catalogos/CatalogCreateButton";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const [bahias, colas] = await Promise.all([
+  dataMiddleware.almacen.listBahias(),
+  dataMiddleware.almacen.colas(),
+]);
+---
+
+<SidebarLayout title="Almacén CFS" pageTitle="Almacén CFS y Bahías">
+  <CatalogCreateButton
+    slot="actions"
+    client:load
+    kind="bahia"
+    label="Nueva bahía CFS"
+    icon="add"
+    roles={["admin", "operador_almacen"]}
+  />
+
+  <AlmacenView client:load initialBahias={bahias} initialColas={colas} />
+</SidebarLayout>

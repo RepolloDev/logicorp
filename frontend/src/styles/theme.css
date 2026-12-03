@@ -1,0 +1,1437 @@
+/* Tokens Material Design 3 de LogiCorp en modo claro con acento verde */
+:root,
+body.light {
+  --font: "Atkinson Hyperlegible Next Variable", "Atkinson Hyperlegible Next", system-ui, -apple-system, sans-serif;
+  --primary: #1b6d3c;
+  --on-primary: #ffffff;
+  --primary-container: #b8f1c6;
+  --on-primary-container: #00210e;
+  --secondary: #4e6353;
+  --on-secondary: #ffffff;
+  --secondary-container: #d0e8d4;
+  --on-secondary-container: #0c1f13;
+  --tertiary: #3b6470;
+  --on-tertiary: #ffffff;
+  --tertiary-container: #bfe9f7;
+  --on-tertiary-container: #001f27;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #410002;
+  --background: #f6faf6;
+  --on-background: #171d19;
+  --surface: #f6faf6;
+  --on-surface: #171d19;
+  --surface-variant: #dce5dc;
+  --on-surface-variant: #414942;
+  --outline: #717971;
+  --outline-variant: #c0c9c0;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f0f5f0;
+  --surface-container: #e4ede5;
+  --surface-container-high: #dbe6dd;
+  --surface-container-highest: #d2dfd4;
+
+  /* Tokens de diseño LogiCorp (documentados en frontend/DESIGN.md) */
+  --lc-radius-none: 0;
+  --lc-radius-xs: 0.25rem;
+  --lc-radius-sm: 0.375rem;
+  --lc-radius-md: 0.5rem;
+  --lc-radius-pill: 9999px;
+
+  --lc-space-1: 0.25rem;
+  --lc-space-2: 0.5rem;
+  --lc-space-3: 0.75rem;
+  --lc-space-4: 1rem;
+  --lc-space-5: 1.25rem;
+  --lc-space-6: 1.5rem;
+
+  --lc-pad-page: var(--lc-space-6);
+  --lc-pad-card: var(--lc-space-4);
+  --lc-pad-subcard: var(--lc-space-3);
+  --lc-pad-table-th: var(--lc-space-3) var(--lc-space-4);
+  --lc-pad-table-td: 0.875rem var(--lc-space-4);
+  --lc-pad-drawer-header: var(--lc-space-5) var(--lc-space-6);
+  --lc-pad-drawer-body: var(--lc-space-5) var(--lc-space-6);
+  --lc-pad-drawer-footer: var(--lc-space-4) var(--lc-space-6);
+  --lc-pad-modal-header: 0.95rem var(--lc-space-5);
+  --lc-pad-modal-body: var(--lc-space-5);
+  --lc-pad-modal-footer: 0.875rem var(--lc-space-5);
+
+  --lc-icon-xs: 1rem;
+  --lc-icon-sm: 1.125rem;
+  --lc-icon-md: 1.25rem;
+  --lc-icon-lg: 1.5rem;
+}
+
+/* Ancho completo del viewport sin franjas vacías laterales */
+html,
+body {
+  inline-size: 100%;
+  font-family: var(--font);
+}
+
+body:has(> .lc-sidebar-host) {
+  grid-template-columns: 16rem minmax(0, 1fr) 0 !important;
+}
+
+body:has(> .lc-sidebar-host) > main {
+  inline-size: 100%;
+  max-inline-size: none;
+}
+
+/* Mantiene el anunciador de rutas de Astro solo para lectores de pantalla */
+.astro-route-announcer {
+  position: fixed !important;
+  inset: 0 auto auto 0 !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Transición instantánea en el contenido principal (sin crossfade difuso) */
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-old(app-main),
+::view-transition-new(app-main),
+::view-transition-old(auth-main),
+::view-transition-new(auth-main) {
+  animation: none !important;
+}
+
+/* Sidebar desktop fijo (ancho idéntico en todas las vistas) */
+.lc-sidebar-host {
+  grid-area: left;
+  inline-size: 16rem;
+  min-inline-size: 16rem;
+  max-inline-size: 16rem;
+  block-size: 100dvh;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+}
+
+nav.left.max {
+  inline-size: 16rem !important;
+  min-inline-size: 16rem !important;
+  max-inline-size: 16rem !important;
+  block-size: 100%;
+  box-sizing: border-box !important;
+  padding-inline: 1.25rem !important;
+  border-inline-end: 0.0625rem solid var(--outline-variant);
+}
+
+nav.left.max > a:not(.button, .chip) {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  justify-content: flex-start;
+  block-size: 2.75rem;
+  padding-inline: 0.875rem;
+  border-radius: 0.5rem;
+}
+
+.lc-nav-scroll {
+  flex: 1 1 0;
+  min-block-size: 0;
+  inline-size: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-block: 0.25rem;
+}
+
+.lc-nav-link,
+.lc-nav-group-trigger {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 0.75rem !important;
+  inline-size: 100% !important;
+  max-inline-size: 100% !important;
+  block-size: 2.6rem !important;
+  min-block-size: 2.6rem !important;
+  padding: 0 0.875rem !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0.5rem !important;
+  background-color: transparent !important;
+  color: var(--on-surface) !important;
+  font-size: 0.875rem !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+  cursor: pointer;
+  box-shadow: none !important;
+  box-sizing: border-box;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.lc-nav-link:hover,
+.lc-nav-group-trigger:hover {
+  background-color: var(--surface-container-high) !important;
+}
+
+.lc-nav-link.active,
+.lc-nav-group-trigger.active {
+  background-color: var(--secondary-container) !important;
+  color: var(--on-secondary-container) !important;
+  font-weight: 600 !important;
+}
+
+.lc-nav-link > i,
+.lc-nav-group-trigger > i {
+  font-size: 1.25rem !important;
+  flex-shrink: 0;
+}
+
+.lc-nav-chevron {
+  font-size: 1.15rem !important;
+  transition: transform 0.18s ease;
+  opacity: 0.75;
+}
+
+.lc-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  inline-size: 100%;
+}
+
+.lc-nav-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  padding-inline-start: 0.75rem;
+  margin-inline-start: 0.875rem;
+  border-inline-start: 0.0625rem solid var(--outline-variant);
+}
+
+.lc-nav-sublink {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 0.6rem !important;
+  inline-size: 100% !important;
+  block-size: 2.2rem !important;
+  min-block-size: 2.2rem !important;
+  padding: 0 0.65rem !important;
+  margin: 0 !important;
+  border-radius: 0.45rem !important;
+  background-color: transparent !important;
+  color: var(--on-surface-variant) !important;
+  font-size: 0.8125rem !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+  box-sizing: border-box;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.lc-nav-sublink > i {
+  font-size: 1.05rem !important;
+  flex-shrink: 0;
+}
+
+.lc-nav-sublink:hover {
+  background-color: var(--surface-container-high) !important;
+  color: var(--on-surface) !important;
+}
+
+.lc-nav-sublink.active {
+  background-color: var(--secondary-container) !important;
+  color: var(--on-secondary-container) !important;
+  font-weight: 600 !important;
+}
+
+nav.left.max > a:not(.button, .chip) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+
+nav.left.max > footer {
+  display: block !important;
+  margin-block-start: auto;
+  inline-size: 100% !important;
+  max-inline-size: 100% !important;
+  min-inline-size: 0;
+  padding-inline: 0 !important;
+  box-sizing: border-box !important;
+}
+
+nav.left.max > footer > article,
+nav.left.max > footer > button {
+  inline-size: 100% !important;
+  max-inline-size: 100% !important;
+  margin-inline: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Breadcrumbs de navegación en encabezado de página */
+.lc-breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-block-end: 0.35rem;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  color: var(--on-surface-variant);
+}
+
+.lc-breadcrumbs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--on-surface-variant);
+  text-decoration: none;
+  border-radius: 0.375rem;
+  padding: 0.125rem 0.25rem;
+  transition: color var(--speed1), background-color var(--speed1);
+}
+
+.lc-breadcrumbs a:hover {
+  color: var(--primary);
+  background-color: var(--surface-container-low);
+}
+
+.lc-breadcrumbs .lc-breadcrumbs-sep {
+  font-size: 1rem;
+  opacity: 0.55;
+  user-select: none;
+}
+
+.lc-breadcrumbs .lc-breadcrumbs-current {
+  color: var(--on-surface);
+  font-weight: 600;
+  padding-inline: 0.25rem;
+}
+
+/* Respeta el atributo hidden sobre reglas display:flex de BeerCSS */
+[hidden] {
+  display: none !important;
+}
+
+/* Botones con radio moderado (sobrescribe el !important pill de BeerCSS) */
+:is(button, .button).small-round {
+  --_round: var(--lc-radius-md) !important;
+  border-radius: var(--lc-radius-md) !important;
+}
+
+/* Radio moderado en contenedores internos (sobre sidebar, cards o modales) */
+nav > footer > article,
+article > article,
+dialog > article {
+  border-radius: var(--lc-radius-md);
+}
+
+/* Superficies planas sin sombras en modales y menús de BeerCSS */
+dialog {
+  box-shadow: none;
+  border: 0.0625rem solid var(--outline-variant);
+  background-color: var(--surface-container-lowest);
+}
+
+menu {
+  box-shadow: none;
+  background-color: var(--surface-container-lowest);
+  border: 0.0625rem solid var(--outline-variant);
+  border-radius: var(--_round, 0.5rem);
+  padding: 0.5rem;
+  gap: 0.25rem;
+}
+
+.field > select {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline-end: 2.5rem !important;
+}
+
+/* Evita que etiquetas flotantes largas se desborden sobre campos vecinos */
+.field.label > label {
+  max-inline-size: calc(100% - 2.5rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field.label.prefix > label {
+  max-inline-size: calc(100% - 3.75rem);
+}
+
+.field.label.prefix.suffix > label {
+  max-inline-size: calc(100% - 5.25rem);
+}
+
+/* Cards de nodos geocerca seleccionables para corredores */
+.lc-node-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.7rem 0.8rem;
+  border: 0.0625rem solid var(--outline-variant);
+  border-radius: 0.5rem;
+  background-color: var(--surface-container-lowest);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+  text-align: left;
+  min-inline-size: 0;
+}
+
+.lc-node-card:hover {
+  border-color: var(--primary);
+  background-color: var(--surface-container-low);
+}
+
+.lc-node-card.selected {
+  border-color: var(--primary);
+  background-color: #eef6f0;
+}
+
+.lc-node-card.disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+/* Oculta el icono nativo pequeño en inputs de fecha que ya llevan botón BeerCSS de calendario */
+.field.suffix > input:is([type="date"], [type="datetime-local"])::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.field > a[role="button"] {
+  cursor: pointer;
+}
+
+.field > menu {
+  inset: auto 0 -0.25rem 0;
+  inline-size: 100% !important;
+  min-inline-size: 100% !important;
+  max-inline-size: 100% !important;
+  box-sizing: border-box;
+  max-block-size: 16rem;
+  overflow-y: auto;
+  z-index: 30;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(calc(100% - 0.375rem));
+  transition:
+    opacity var(--speed2),
+    transform var(--speed2),
+    visibility var(--speed2);
+}
+
+.field > menu.active {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(100%);
+  transition:
+    opacity var(--speed2),
+    transform var(--speed2),
+    visibility var(--speed2);
+}
+
+menu > li {
+  flex: 0 0 auto;
+  min-block-size: auto;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.375rem;
+}
+
+menu > li:first-child,
+menu > li:last-child {
+  border-radius: 0.375rem;
+}
+
+menu > li:hover {
+  background-color: var(--surface-container-low);
+}
+
+/* Tablas limpias reutilizables (sin rayado gris pesado) */
+table.lc-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+table.lc-table > thead > tr {
+  background-color: var(--surface-container-low);
+  border-block-end: 0.0625rem solid var(--outline-variant);
+}
+
+table.lc-table > thead > tr > th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+  padding: var(--lc-pad-table-th);
+  vertical-align: middle !important;
+}
+
+table.lc-table > thead > tr > th:not(.center-align, .right-align) {
+  text-align: left;
+}
+
+table.lc-table > tbody > tr {
+  background-color: var(--surface-container-lowest);
+  border-block-end: 0.0625rem solid color-mix(in srgb, var(--outline-variant) 55%, transparent);
+  transition: background-color 0.12s ease;
+}
+
+table.lc-table > tbody > tr:last-child {
+  border-block-end: 0;
+}
+
+table.lc-table > tbody > tr:hover {
+  background-color: #f4f8f4;
+}
+
+table.lc-table > tbody > tr > td {
+  padding: var(--lc-pad-table-td);
+  vertical-align: middle !important;
+}
+
+table.lc-table > tbody > tr > td > :is(button, a.button, .badge, .row, .lc-actions-cell) {
+  margin-block: 0 !important;
+  vertical-align: middle;
+}
+
+table.lc-table > tbody > tr > td > span.badge.none:first-child {
+  margin-inline-start: 0;
+}
+
+.lc-actions-cell {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  inline-size: 100%;
+}
+
+.lc-actions-cell > :is(button, .button) {
+  inline-size: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding-inline: 0.5rem;
+  min-inline-size: 0;
+}
+
+.lc-actions-cell > :is(button, .button) > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Utilidades de uniformidad para filas y badges compactos */
+.lc-truncate {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+
+/* Refinamiento mínimo de badges inline BeerCSS (.badge.none) para etiquetas de estado uniformes */
+span.badge.none {
+  padding: 0.2rem 0.55rem;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+span.badge.none.small {
+  padding: 0.12rem 0.42rem;
+  font-size: 0.6875rem;
+}
+
+/* Botones chip de filtro sin margen vertical extra */
+button.chip.small {
+  block-size: 2rem;
+  padding-inline: 0.7rem;
+  font-size: 0.8125rem;
+}
+
+/* Barra de progreso lineal BeerCSS delgada y con pista visible */
+progress:not(.circle, .max) {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.3125rem;
+  background: var(--surface-container-highest);
+  border-radius: 9999px;
+}
+
+/* Portal raíz para drawers y modales por encima del sidebar y main */
+#lc-portal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+}
+
+#lc-portal-root .overlay.active,
+#lc-portal-root dialog.active {
+  pointer-events: auto;
+}
+
+/* Drawer lateral derecho reutilizable sobre BeerCSS <dialog class="right"> */
+dialog.right.lc-drawer {
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  border: none;
+  border-inline-start: 0.0625rem solid var(--outline-variant);
+  border-radius: 0;
+  padding: 0;
+  background-color: var(--surface-container-lowest);
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 200;
+}
+
+.lc-drawer-header {
+  padding: var(--lc-pad-drawer-header);
+  border-block-end: 0.0625rem solid var(--outline-variant);
+  flex-shrink: 0;
+}
+
+.lc-drawer-body {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--lc-pad-drawer-body);
+}
+
+.lc-drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--lc-space-2);
+  padding: var(--lc-pad-drawer-footer);
+  border-block-start: 0.0625rem solid var(--outline-variant);
+  background-color: var(--surface-container-low);
+  flex-shrink: 0;
+}
+
+.lc-drawer-footer > :is(button, a.button) {
+  margin: 0 !important;
+}
+
+.lc-drawer-footer > .row {
+  inline-size: 100%;
+  margin: 0 !important;
+}
+
+/* Contenedores verticales uniformes: evita que los márgenes por defecto de BeerCSS (* + article, * + .grid, * + .row) dupliquen el gap */
+.lc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lc-space-4);
+}
+
+.lc-stack > :is(article, .grid, .row, section, div, form, hr) {
+  margin-block: 0 !important;
+}
+
+.lc-stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lc-space-3);
+}
+
+.lc-stack-sm > :is(article, .grid, .row, section, div, form, hr) {
+  margin-block: 0 !important;
+}
+
+.lc-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lc-space-4);
+}
+
+.lc-form-stack > :is(article, .grid, .row, div, label.checkbox, label.switch, section) {
+  margin-block: 0 !important;
+}
+
+.lc-form-stack > .row > :is(button, a.button) {
+  margin: 0 !important;
+}
+
+/* Fila uniforme para toggles BeerCSS alineada siempre a la izquierda */
+.lc-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--lc-space-2);
+  margin: 0 !important;
+  text-align: left;
+}
+
+/* Utilidades de alineación inline y separación */
+.lc-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--lc-space-2);
+}
+
+.lc-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lc-space-3);
+  flex-wrap: wrap;
+}
+
+/* Ruta secuencial vertical compacta para nodos geocerca dentro de cards */
+.lc-route-path {
+  list-style: none;
+  margin: var(--lc-space-3) 0 0;
+  padding: var(--lc-space-2) 0 0;
+  border-block-start: 0.0625rem solid color-mix(in srgb, var(--outline-variant) 65%, transparent);
+  display: flex;
+  flex-direction: column;
+}
+
+.lc-route-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lc-space-3);
+  padding-inline-start: 1.25rem;
+  padding-block: 0.22rem;
+  min-inline-size: 0;
+}
+
+.lc-route-step::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.3125rem;
+  inset-block-start: 0;
+  inset-block-end: 0;
+  inline-size: 0.125rem;
+  background-color: var(--outline-variant);
+}
+
+.lc-route-step:first-child::before {
+  inset-block-start: 50%;
+}
+
+.lc-route-step:last-child::before {
+  inset-block-end: 50%;
+}
+
+.lc-route-step:only-child::before {
+  display: none;
+}
+
+.lc-route-dot {
+  position: absolute;
+  inset-inline-start: 0.125rem;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: var(--lc-radius-pill);
+  background-color: var(--surface-container-lowest);
+  border: 0.125rem solid var(--outline);
+  z-index: 1;
+}
+
+.lc-route-dot.endpoint {
+  inset-inline-start: 0.0625rem;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  background-color: var(--primary);
+  border-color: var(--primary);
+}
+
+.lc-route-dot.border-node {
+  background-color: #8c5a5a;
+  border-color: #8c5a5a;
+}
+
+.lc-route-step-meta {
+  font-size: 0.72rem;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Toastify como contenedor transparente delegando apariencia a .snackbar de BeerCSS */
+.toastify.lc-toast {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  max-inline-size: min(28rem, calc(100vw - 2rem));
+}
+
+.toastify.lc-toast > .snackbar {
+  position: static;
+  inset: auto;
+  transform: none;
+  margin: 0;
+  inline-size: auto;
+  max-inline-size: 100%;
+  border-radius: var(--lc-radius-md);
+  border: 0.0625rem solid color-mix(in srgb, currentColor 18%, transparent);
+  box-shadow: none;
+}
+
+/* Protección del DOM de MapLibre frente al reset global de BeerCSS */
+.maplibregl-map .maplibregl-canvas {
+  position: absolute;
+  border-radius: 0;
+}
+
+.maplibregl-map .maplibregl-ctrl-group {
+  border-radius: 0.5rem;
+  border: 0.0625rem solid var(--outline-variant);
+  box-shadow: none;
+  overflow: hidden;
+  background-color: var(--surface-container-lowest);
+}
+
+.maplibregl-map .maplibregl-ctrl-group button {
+  inline-size: 29px;
+  block-size: 29px;
+  min-inline-size: 29px;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background-color: var(--surface-container-lowest);
+  color: var(--on-surface);
+  box-shadow: none;
+}
+
+.maplibregl-map .maplibregl-ctrl-group button:hover {
+  background-color: var(--surface-container-low);
+}
+
+.maplibregl-map .maplibregl-ctrl-attrib {
+  font-size: 11px;
+  background-color: rgba(255, 255, 255, 0.85);
+  border-radius: 0.25rem 0 0 0;
+}
+
+.maplibregl-map .maplibregl-ctrl-top-right,
+.maplibregl-map .maplibregl-ctrl-top-left,
+.maplibregl-map .maplibregl-ctrl-bottom-right,
+.maplibregl-map .maplibregl-ctrl-bottom-left,
+.maplibregl-map .maplibregl-marker,
+.maplibregl-map .maplibregl-popup {
+  position: absolute;
+}
+
+.maplibregl-map .maplibregl-popup-content {
+  border-radius: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  background-color: var(--surface-container-lowest);
+  border: 0.0625rem solid var(--outline-variant);
+  box-shadow: none;
+}
+
+.maplibregl-map .maplibregl-popup-close-button {
+  position: absolute;
+  inset: 0.25rem 0.25rem auto auto;
+  block-size: 1.5rem;
+  inline-size: 1.5rem;
+  padding: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+}
+
+/* Suaviza detalles visuales del mapa base sin afectar los pines */
+.lc-map-muted .maplibregl-canvas {
+  opacity: 0.84;
+  filter: saturate(0.75) contrast(0.95);
+}
+
+.lc-map-pin-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: none !important;
+}
+
+.lc-map-pin {
+  border-radius: 9999px;
+  background-color: var(--lc-pin-color, #1b6d3c);
+  color: #ffffff;
+  border: 0.125rem solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.26);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lc-map-pin-wrap:hover > .lc-map-pin {
+  transform: scale(1.12);
+}
+
+.lc-map-pin-sm {
+  inline-size: 1.625rem;
+  block-size: 1.625rem;
+  border-width: 0.09375rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  opacity: 0.9;
+}
+
+.lc-map-pin-sm > i {
+  font-size: 0.9rem;
+}
+
+.lc-map-pin-md {
+  inline-size: 2.15rem;
+  block-size: 2.15rem;
+}
+
+.lc-map-pin-md > i {
+  font-size: 1.1rem;
+}
+
+.lc-map-pin-lg {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+}
+
+.lc-map-pin-lg > i {
+  font-size: 1.25rem;
+}
+
+.lc-map-pin-pulse {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--lc-pin-color, #1b6d3c) 28%, transparent),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.lc-map-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-inline-end: 0.75rem;
+}
+
+.lc-map-popup-title {
+  font-size: 0.875rem;
+  color: var(--on-surface);
+}
+
+.lc-map-popup-desc {
+  font-size: 0.78rem;
+  color: var(--on-surface-variant);
+  margin: 0;
+}
+
+.lc-map-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block-start: 0.35rem;
+}
+
+/* Subidor de PDF con arrastrar y soltar */
+.lc-dropzone {
+  position: relative;
+  border: 0.09375rem dashed var(--outline-variant);
+  border-radius: 0.5rem;
+  background-color: var(--surface-container-low);
+  padding: 1.25rem 1rem;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--speed2),
+    background-color var(--speed2);
+}
+
+.lc-dropzone:hover:not(.is-disabled) {
+  border-color: var(--primary);
+  background-color: color-mix(in srgb, var(--primary-container) 28%, var(--surface-container-lowest));
+}
+
+.lc-dropzone.is-dragging {
+  border-style: solid;
+  border-color: var(--primary);
+  background-color: color-mix(in srgb, var(--primary-container) 45%, var(--surface-container-lowest));
+}
+
+.lc-dropzone.is-disabled {
+  cursor: default;
+  opacity: 0.8;
+}
+
+.lc-dropzone-icon {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 0.5rem;
+  margin: 0 auto 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--surface-container-lowest);
+  border: 0.0625rem solid var(--outline-variant);
+  color: var(--primary);
+}
+
+/* Modal reutilizable BeerCSS (plana, sin sombra, alineación consistente) */
+dialog.lc-modal {
+  padding: 0 !important;
+  background-color: var(--surface-container-lowest) !important;
+  border: 0.0625rem solid var(--outline-variant) !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  z-index: 200;
+}
+
+.lc-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lc-space-4);
+  padding: var(--lc-pad-modal-header);
+  background-color: var(--surface-container-lowest);
+  border-block-end: 0.0625rem solid var(--outline-variant);
+  flex-shrink: 0;
+}
+
+.lc-modal-title-group {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.lc-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--lc-space-2);
+  flex-shrink: 0;
+}
+
+.lc-modal-actions > button {
+  margin: 0 !important;
+}
+
+.lc-modal-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--lc-pad-modal-body);
+  background-color: var(--surface-container-lowest);
+}
+
+.lc-modal-body.lc-modal-body-well {
+  padding: var(--lc-space-6);
+  background-color: var(--surface-container);
+}
+
+.lc-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--lc-space-2);
+  padding: var(--lc-pad-modal-footer);
+  background-color: var(--surface-container-low);
+  border-block-start: 0.0625rem solid var(--outline-variant);
+  flex-shrink: 0;
+}
+
+.lc-modal-footer > :is(button, a.button) {
+  margin: 0 !important;
+}
+
+/* Contenedor exclusivo de impresión (oculto en pantalla) */
+#lc-print-root {
+  display: none;
+}
+
+/* Hoja de contrato formal US-Letter (8.5in x 11in) - bordes completamente rectos */
+.lc-contract-sheet,
+.lc-contract-sheet * {
+  border-radius: 0 !important;
+}
+
+.lc-contract-sheet {
+  box-sizing: border-box;
+  inline-size: 8.5in;
+  max-inline-size: 100%;
+  min-block-size: 11in;
+  padding: 0.68in 0.78in;
+  background-color: #ffffff;
+  color: #181c19;
+  font-family: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  font-size: 9.4pt;
+  line-height: 1.5;
+  border: 0.0625rem solid #c8d2ca;
+  box-shadow: none !important;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.lc-contract-letterhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1.25rem;
+  padding-block-end: 0.65rem;
+  border-block-end: 0.15rem solid #1b6d3c;
+}
+
+.lc-contract-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.lc-contract-brand {
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 13pt;
+  font-weight: 700;
+  color: #132118;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.lc-contract-subbrand {
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 7.75pt;
+  color: #4b554e;
+  margin-block-start: 0.15rem;
+  line-height: 1.35;
+}
+
+.lc-contract-meta {
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 7.75pt;
+  line-height: 1.45;
+  border: 0.0625rem solid #d4ddd6;
+  background-color: #f7faf8;
+  padding: 0.45rem 0.65rem;
+  min-inline-size: 2.35in;
+}
+
+.lc-contract-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.lc-contract-meta-label {
+  color: #535f56;
+}
+
+.lc-contract-meta-val {
+  font-weight: 700;
+  color: #161d18;
+  text-align: right;
+}
+
+.lc-contract-title-block {
+  text-align: center;
+  padding-block: 0.2rem 0.1rem;
+}
+
+.lc-contract-title {
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 11.5pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #132118;
+  margin: 0;
+}
+
+.lc-contract-subtitle {
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 8pt;
+  color: #535f56;
+  margin-block-start: 0.2rem;
+}
+
+.lc-contract-clause-heading {
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 9.5pt;
+  font-weight: 700;
+  color: #132118;
+  margin: 0 0 0.28rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.lc-contract-clause-heading span {
+  color: #1b6d3c;
+}
+
+.lc-contract-paragraph {
+  margin: 0;
+  text-align: justify;
+  color: #1f2621;
+}
+
+.lc-contract-parties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 8.25pt;
+  line-height: 1.45;
+  margin-block-start: 0.35rem;
+}
+
+.lc-contract-party-card {
+  border: 0.0625rem solid #d4ddd6;
+  padding: 0.5rem 0.65rem;
+  background-color: #fbfdfb;
+}
+
+.lc-contract-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 8.4pt;
+  line-height: 1.4;
+  margin-block-start: 0.3rem;
+}
+
+.lc-contract-table th,
+.lc-contract-table td {
+  border: 0.0625rem solid #cfd8d1;
+  padding: 0.38rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.lc-contract-table th {
+  background-color: #f1f6f2;
+  font-weight: 700;
+  color: #1b3d28;
+}
+
+.lc-contract-notes-box {
+  border-inline-start: 0.15rem solid #1b6d3c;
+  background-color: #f9fbf9;
+  padding: 0.45rem 0.7rem;
+  font-size: 9pt;
+  color: #252d27;
+  margin-block-start: 0.25rem;
+}
+
+.lc-contract-signatures {
+  margin-block-start: auto;
+  padding-block-start: 0.65rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.2rem;
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+
+.lc-contract-sign-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.lc-contract-sign-space {
+  block-size: 0.95in;
+  border-block-end: 0.0625rem solid #2b332d;
+  margin-block-end: 0.35rem;
+}
+
+.lc-contract-sign-line {
+  text-align: center;
+  font-size: 8pt;
+  line-height: 1.45;
+}
+
+.lc-contract-doc-footer {
+  padding-block-start: 0.5rem;
+  border-block-start: 0.0625rem solid #d4ddd6;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 7.25pt;
+  color: #647067;
+}
+
+/* Hoja compacta de factura dinámica (media carta: 5.5in x 8.5in, sin firmas) */
+.lc-invoice-sheet,
+.lc-invoice-sheet * {
+  border-radius: 0 !important;
+}
+
+.lc-invoice-sheet {
+  box-sizing: border-box;
+  inline-size: 5.5in;
+  max-inline-size: 100%;
+  padding: 0.42in 0.46in;
+  background-color: #ffffff;
+  color: #181c19;
+  font-family: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  font-size: 8.5pt;
+  line-height: 1.42;
+  border: 0.0625rem solid #c8d2ca;
+  box-shadow: none !important;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.lc-invoice-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding-block-end: 0.55rem;
+  border-block-end: 0.125rem solid #1b6d3c;
+}
+
+.lc-invoice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem 0.9rem;
+  padding: 0.5rem 0.6rem;
+  border: 0.0625rem solid #d4ddd6;
+  background-color: #fafcfa;
+  font-size: 8pt;
+}
+
+.lc-invoice-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 8.2pt;
+}
+
+.lc-invoice-table th,
+.lc-invoice-table td {
+  padding: 0.38rem 0.48rem;
+  border-block-end: 0.0625rem solid #dde5df;
+  vertical-align: top;
+}
+
+.lc-invoice-table thead th {
+  background-color: #f3f7f4;
+  border-block-start: 0.0625rem solid #c8d2ca;
+  border-block-end: 0.0625rem solid #b8c6bc;
+  font-weight: 700;
+  font-size: 7.4pt;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #2f3b32;
+}
+
+.lc-invoice-totals {
+  margin-inline-start: auto;
+  inline-size: min(100%, 15.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 8.2pt;
+}
+
+.lc-invoice-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.lc-invoice-total-final {
+  margin-block-start: 0.2rem;
+  padding-block-start: 0.38rem;
+  border-block-start: 0.1rem solid #1b6d3c;
+  font-weight: 700;
+  font-size: 9.8pt;
+  color: #132118;
+}
+
+.lc-invoice-footer {
+  margin-block-start: 0.25rem;
+  padding-block-start: 0.45rem;
+  border-block-start: 0.0625rem solid #d4ddd6;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 7pt;
+  color: #647067;
+}
+
+@page {
+  size: letter portrait;
+  margin: 0;
+}
+
+@page lc-invoice {
+  size: 5.5in 8.5in;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    inline-size: 8.5in !important;
+    block-size: auto !important;
+    overflow: visible !important;
+  }
+
+  html:has(.lc-invoice-sheet),
+  body:has(.lc-invoice-sheet),
+  #lc-print-root:has(.lc-invoice-sheet) {
+    inline-size: 5.5in !important;
+  }
+
+  body > *:not(#lc-print-root) {
+    display: none !important;
+  }
+
+  #lc-print-root {
+    display: block !important;
+    position: static !important;
+    inline-size: 8.5in !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .lc-contract-sheet {
+    inline-size: 8.5in !important;
+    min-block-size: 11in !important;
+    padding: 0.68in 0.78in !important;
+    border: none !important;
+    margin: 0 !important;
+    page-break-after: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .lc-invoice-sheet {
+    page: lc-invoice;
+    inline-size: 5.5in !important;
+    padding: 0.4in 0.44in !important;
+    border: none !important;
+    margin: 0 !important;
+    page-break-after: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

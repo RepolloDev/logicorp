@@ -1,0 +1,60 @@
+---
+import DetalleUsuarioView from "@components/catalogos/DetalleUsuarioView";
+import NotFoundCard from "@components/ui/NotFoundCard.astro";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const id = Number(Astro.params.id ?? "");
+const [usuario, clientes] = await Promise.all([
+  Number.isFinite(id)
+    ? dataMiddleware.catalogos.getUsuarioById(id)
+    : Promise.resolve(null),
+  dataMiddleware.catalogos.clientes(),
+]);
+
+if (!usuario) {
+  Astro.response.status = 404;
+}
+
+const breadcrumbs = [
+  { label: "Inicio", href: "/tablero" },
+  { label: "Catálogos", href: "/catalogos/clientes" },
+  { label: "Usuarios y Roles", href: "/catalogos/usuarios" },
+  { label: usuario ? usuario.nombre : "No encontrado" },
+];
+---
+
+<SidebarLayout
+  title={usuario ? usuario.nombre : "Usuario no encontrado"}
+  pageTitle={
+    usuario ? `Usuario · ${usuario.nombre}` : "Usuario no encontrado"
+  }
+  breadcrumbs={breadcrumbs}
+>
+  <a
+    slot="actions"
+    href="/catalogos/usuarios"
+    class="button border small-round"
+  >
+    <i>arrow_back</i>
+    <span>Volver a usuarios</span>
+  </a>
+
+  {
+    usuario ? (
+      <DetalleUsuarioView
+        client:load
+        initialUsuario={usuario}
+        clientes={clientes}
+      />
+    ) : (
+      <NotFoundCard
+        icon="manage_accounts"
+        title="Usuario no encontrado"
+        description="La cuenta solicitada no existe o fue eliminada del sistema."
+        backHref="/catalogos/usuarios"
+        backLabel="Volver a usuarios"
+      />
+    )
+  }
+</SidebarLayout>

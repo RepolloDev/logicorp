@@ -1,0 +1,27 @@
+---
+import NuevoViajeButton from "@components/islands/NuevoViajeButton";
+import ViajesView from "@components/islands/ViajesView";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const [viajes, rutas, camiones, conductores, envios] = await Promise.all([
+  dataMiddleware.viajes.list(),
+  dataMiddleware.rutas.list(),
+  dataMiddleware.catalogos.camiones(),
+  dataMiddleware.catalogos.conductores(),
+  dataMiddleware.envios.list(),
+]);
+---
+
+<SidebarLayout title="Viajes" pageTitle="Programación de viajes">
+  <NuevoViajeButton slot="actions" client:load />
+
+  <ViajesView
+    client:load
+    initialViajes={viajes}
+    rutas={rutas}
+    initialCamiones={camiones}
+    conductores={conductores}
+    initialEnvios={envios}
+  />
+</SidebarLayout>

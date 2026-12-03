@@ -1,0 +1,106 @@
+---
+import ActionButton from "@components/ui/ActionButton.astro";
+
+type MetricTone = "primary" | "secondary" | "tertiary" | "error" | "neutral";
+
+interface Props {
+  title: string;
+  value: string | number;
+  description?: string;
+  icon?: string;
+  tone?: MetricTone;
+  badge?: string;
+  actionLabel?: string;
+  actionHref?: string;
+  actionIcon?: string;
+  class?: string;
+}
+
+const {
+  title,
+  value,
+  description,
+  icon,
+  tone = "primary",
+  badge,
+  actionLabel,
+  actionHref,
+  actionIcon = "arrow_forward",
+  class: className = "",
+} = Astro.props;
+
+const iconSurfaceMap: Record<MetricTone, string> = {
+  primary: "primary-container",
+  secondary: "secondary-container",
+  tertiary: "tertiary-container",
+  error: "error-container",
+  neutral: "surface-container",
+};
+
+const valueClassMap: Record<MetricTone, string> = {
+  primary: "",
+  secondary: "",
+  tertiary: "",
+  error: "error-text",
+  neutral: "",
+};
+
+const hasActionSlot = Astro.slots.has("action");
+const hasFooter = hasActionSlot || Boolean(actionLabel);
+---
+
+<article
+  class:list={[
+    "no-elevate border small-round padding surface-container-lowest",
+    className,
+  ]}
+  style="display: flex; flex-direction: column; gap: 0.75rem; block-size: 100%;"
+>
+  <div class="row small-space top-align">
+    {icon && (
+      <div
+        class:list={["small-round small-padding", iconSurfaceMap[tone]]}
+        style="display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;"
+        aria-hidden="true"
+      >
+        <i>{icon}</i>
+      </div>
+    )}
+    <div class="max" style="min-inline-size: 0;">
+      <div class="small-text bold">{title}</div>
+      {badge && (
+        <span class:list={["small-text", tone === "error" ? "error-text" : "primary-text"]}>
+          {badge}
+        </span>
+      )}
+    </div>
+  </div>
+
+  <div>
+    <h4 class:list={["bold", valueClassMap[tone]]} style="margin: 0; line-height: 1.15;">
+      {value}
+    </h4>
+    {description && (
+      <p class="small-text" style="margin: 0.25rem 0 0; opacity: 0.8;">
+        {description}
+      </p>
+    )}
+  </div>
+
+  {hasFooter && (
+    <div style="margin-block-start: auto; padding-block-start: 0.5rem; border-block-start: 0.0625rem solid var(--outline-variant); border-radius: 0;">
+      {hasActionSlot ? (
+        <slot name="action" />
+      ) : (
+        <ActionButton
+          label={actionLabel}
+          href={actionHref}
+          icon={actionIcon}
+          iconPosition="right"
+          variant="transparent"
+          size="small"
+        />
+      )}
+    </div>
+  )}
+</article>

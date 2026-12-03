@@ -1,0 +1,21 @@
+---
+import CatalogCreateButton from "@components/catalogos/CatalogCreateButton";
+import ClientesView from "@components/catalogos/ClientesView";
+import { dataMiddleware } from "@data/index";
+import SidebarLayout from "@layouts/SidebarLayout.astro";
+
+const clientes = await dataMiddleware.catalogos.clientes();
+---
+
+<SidebarLayout title="Clientes" pageTitle="Catálogo de Clientes">
+  <CatalogCreateButton
+    slot="actions"
+    client:load
+    kind="cliente"
+    label="Nuevo cliente"
+    icon="person_add"
+    roles={["admin", "operador_interno"]}
+  />
+
+  <ClientesView client:load initialClientes={clientes} />
+</SidebarLayout>

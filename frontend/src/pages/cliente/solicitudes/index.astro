@@ -1,0 +1,30 @@
+---
+import CatalogCreateButton from "@components/catalogos/CatalogCreateButton";
+import ClienteSolicitudesView from "@components/cliente/ClienteSolicitudesView";
+import { dataMiddleware } from "@data/index";
+import ClienteLayout from "@layouts/ClienteLayout.astro";
+
+const [perfil, solicitudes, rutas] = await Promise.all([
+  dataMiddleware.cliente.perfil(),
+  dataMiddleware.cliente.solicitudes(),
+  dataMiddleware.rutas.list(),
+]);
+---
+
+<ClienteLayout title="Mis solicitudes" pageTitle="Mis Solicitudes de Servicio">
+  <CatalogCreateButton
+    slot="actions"
+    client:load
+    kind="cliente_solicitud"
+    label="Nueva solicitud"
+    icon="add"
+    roles={["cliente", "admin"]}
+  />
+
+  <ClienteSolicitudesView
+    client:load
+    perfil={perfil}
+    initialSolicitudes={solicitudes}
+    rutas={rutas}
+  />
+</ClienteLayout>

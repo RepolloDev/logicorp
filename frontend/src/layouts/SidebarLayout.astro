@@ -1,0 +1,56 @@
+---
+import SidebarShell from "@components/islands/SidebarShell";
+import PageHeader from "@components/layout/PageHeader.astro";
+import BaseLayout from "@layouts/BaseLayout.astro";
+import { buildBreadcrumbs, type BreadcrumbItem } from "@lib/navigation";
+
+interface Props {
+  title: string;
+  pageTitle?: string;
+  subtitle?: string;
+  description?: string;
+  breadcrumbs?: BreadcrumbItem[];
+}
+
+const {
+  title,
+  pageTitle = title,
+  subtitle,
+  description,
+  breadcrumbs,
+} = Astro.props;
+
+const currentPath = Astro.url.pathname;
+const resolvedBreadcrumbs = breadcrumbs ?? buildBreadcrumbs(currentPath, title);
+const hasActions = Astro.slots.has("actions");
+---
+
+<BaseLayout title={`${title} | LogiCorp`} description={description}>
+  <slot name="head" slot="head" />
+
+  <div
+    class="lc-sidebar-host"
+    transition:name="app-sidebar"
+    transition:persist="app-sidebar"
+    transition:animate="none"
+  >
+    <SidebarShell client:load currentPath={currentPath} />
+  </div>
+
+  <main
+    class="no-padding"
+    transition:name="app-main"
+    transition:animate="none"
+  >
+    <PageHeader
+      title={pageTitle}
+      subtitle={subtitle}
+      breadcrumbs={resolvedBreadcrumbs}
+    >
+      {hasActions && <slot name="actions" slot="actions" />}
+    </PageHeader>
+    <div class="large-padding">
+      <slot />
+    </div>
+  </main>
+</BaseLayout>

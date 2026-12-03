@@ -1,0 +1,59 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+type ButtonVariant = "primary" | "secondary" | "error" | "border" | "transparent";
+type ButtonSize = "small" | "medium" | "large";
+type ButtonShape = "small-round" | "round" | "square" | "circle";
+
+interface Props extends HTMLAttributes<"button"> {
+  label?: string;
+  icon?: string;
+  iconPosition?: "left" | "right";
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  shape?: ButtonShape;
+  fullWidth?: boolean;
+  href?: string;
+  type?: "button" | "submit" | "reset";
+  class?: string;
+}
+
+const {
+  label,
+  icon,
+  iconPosition = "left",
+  variant = "primary",
+  size = "medium",
+  shape = "small-round",
+  fullWidth = false,
+  href,
+  type = "button",
+  class: className = "",
+  ...rest
+} = Astro.props;
+
+const classes = [
+  href ? "button" : "",
+  variant,
+  size !== "medium" ? size : "",
+  shape,
+  fullWidth ? "responsive" : "",
+  className,
+];
+
+const hasSlot = Astro.slots.has("default");
+---
+
+{href ? (
+  <a href={href} class:list={classes} {...(rest as HTMLAttributes<"a">)}>
+    {icon && iconPosition === "left" && <i>{icon}</i>}
+    {hasSlot ? <slot /> : label && <span>{label}</span>}
+    {icon && iconPosition === "right" && <i>{icon}</i>}
+  </a>
+) : (
+  <button type={type} class:list={classes} {...rest}>
+    {icon && iconPosition === "left" && <i>{icon}</i>}
+    {hasSlot ? <slot /> : label && <span>{label}</span>}
+    {icon && iconPosition === "right" && <i>{icon}</i>}
+  </button>
+)}

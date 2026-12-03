@@ -1,0 +1,27 @@
+---
+import Breadcrumbs from "@components/layout/Breadcrumbs.astro";
+import type { BreadcrumbItem } from "@lib/navigation";
+
+interface Props {
+  title: string;
+  subtitle?: string;
+  breadcrumbs?: BreadcrumbItem[];
+}
+
+const { title, subtitle, breadcrumbs = [] } = Astro.props;
+const hasActions = Astro.slots.has("actions");
+---
+
+<header
+  class="transparent large-padding"
+  style="border-block-end: 0.0625rem solid var(--outline-variant); border-radius: 0;"
+>
+  <nav>
+    <div class="max">
+      <Breadcrumbs items={breadcrumbs} />
+      <h4 class="no-margin">{title}</h4>
+      {subtitle && <p class="no-margin small-text">{subtitle}</p>}
+    </div>
+    {hasActions && <slot name="actions" />}
+  </nav>
+</header>
