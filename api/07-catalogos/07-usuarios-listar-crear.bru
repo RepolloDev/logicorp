@@ -1,0 +1,26 @@
+meta {
+  name: Listar usuarios
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{base_url}}/catalogos/usuarios/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Listar usuarios
+  - **Propósito:** Lista cuentas del sistema con rol, cliente vinculado y estado activo (`POST` para crear, `PATCH`/`DELETE` en `/catalogos/usuarios/{id}/`).
+  - **Roles permitidos:** `admin`
+  - **Entrada:** Sin cuerpo.
+  - **Salida:** 200 `UsuarioResumen[]`.
+  - **Base de datos (tablas/vistas/triggers):** `usuario`, `cliente`.
+}

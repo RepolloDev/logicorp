@@ -1,0 +1,26 @@
+meta {
+  name: Listar rutas con nodos y coordenadas
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/catalogos/rutas/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Listar rutas con nodos y coordenadas
+  - **Propósito:** Devuelve todos los corredores bidireccionales con origen, destino, códigos ordenados y `puntos_ruta_json`.
+  - **Roles permitidos:** Todos los roles autenticados (`POST`/`PATCH`/`DELETE` solo `admin`)
+  - **Entrada:** Sin cuerpo.
+  - **Salida:** 200 `Ruta[]`.
+  - **Base de datos (tablas/vistas/triggers):** `v_rutas_detalle`, `ruta`, `ruta_geocerca`.
+}

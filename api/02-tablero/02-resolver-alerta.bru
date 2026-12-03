@@ -1,0 +1,32 @@
+meta {
+  name: Resolver alerta operativa
+  type: http
+  seq: 2
+}
+
+patch {
+  url: {{base_url}}/alertas/{{alerta_id}}/resolver/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "motivo": "Camión retomó marcha tras verificación con el conductor."
+  }
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Resolver alerta operativa
+  - **Propósito:** Cierra una alerta activa exigiendo motivo obligatorio y registrando auditoría.
+  - **Roles permitidos:** `admin`, `operador_interno` (bloqueado para `gerente`)
+  - **Entrada:** JSON `{ motivo }`.
+  - **Salida:** 200 `{ ok: true, alerta }`; 400 motivo vacío; 403 si es gerente.
+  - **Base de datos (tablas/vistas/triggers):** `alerta`, `trg_auditoria_automatica`.
+}

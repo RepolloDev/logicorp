@@ -1,0 +1,39 @@
+meta {
+  name: Actualizar cotización de solicitud
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{base_url}}/solicitudes/{{solicitud_id}}/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "id_ruta": 1,
+    "tipo_operacion": "Importacion",
+    "modalidad": "FCL",
+    "peso_kg": 19000,
+    "cantidad_bultos": 24,
+    "ppi_usd": 2250,
+    "pi_usd": 1520,
+    "notas_acuerdo": "Tarifa ajustada tras verificación de peso."
+  }
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Actualizar cotización de solicitud
+  - **Propósito:** Edita datos de carga, ruta y tarifas mientras la solicitud esté `Abierta` o `Cotizada`.
+  - **Roles permitidos:** `admin`, `operador_interno`
+  - **Entrada:** JSON con campos editables de cotización.
+  - **Salida:** 200 `SolicitudResumen`; 409 si ya está consolidada o rechazada.
+  - **Base de datos (tablas/vistas/triggers):** `solicitud_servicio`, `trg_auditoria_automatica`.
+}

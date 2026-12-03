@@ -1,0 +1,26 @@
+meta {
+  name: Eliminar documento
+  type: http
+  seq: 10
+}
+
+delete {
+  url: {{base_url}}/documentos/{{documento_id}}/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Eliminar documento
+  - **Propósito:** Elimina el registro del documento y programa el borrado del objeto físico tras el commit.
+  - **Roles permitidos:** `admin`, `operador_interno`
+  - **Entrada:** Parámetro `documento_id`.
+  - **Salida:** 200 `EnvioDetalle`.
+  - **Base de datos (tablas/vistas/triggers):** `documento_envio`, `trg_auditoria_automatica`.
+}

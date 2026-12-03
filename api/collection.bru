@@ -1,0 +1,26 @@
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  # LogiCorp Backend API (Colección Bruno)
+
+  Colección oficial para probar y validar el backend Django REST Framework contra el frontend de LogiCorp.
+
+  ## Flujo de autenticación JWT
+  1. Selecciona el entorno `local` o `produccion`.
+  2. Ejecuta `01-auth/01-login` con credenciales válidas: el script post-respuesta guarda automáticamente `access_token` y `refresh_token`.
+  3. El resto de peticiones hereda el encabezado `Authorization: Bearer {{access_token}}`.
+  4. Si el token expira, ejecuta `01-auth/03-refresh`.
+
+  ## Roles del sistema (`rol_usuario`)
+  - `admin`: acceso completo a todos los módulos, bajas, usuarios, auditoría y GPS.
+  - `operador_interno`: Tablero operativo, Solicitudes, Envíos, Viajes, Clientes (sin baja), Camiones, Conductores y Simulador GPS.
+  - `operador_almacen`: Envíos (consulta y pestaña Almacén/POD) y gestión completa de Almacén CFS.
+  - `gerente`: solo lectura en Tablero (incluye KPIs financieros), Solicitudes, Envíos, Viajes, Almacén y Auditoría.
+  - `cliente`: acceso exclusivo a `08-cliente/*` filtrado por su `id_cliente`, sin costos internos ni hitos privados.
+}

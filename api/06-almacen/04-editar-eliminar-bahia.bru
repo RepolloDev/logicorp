@@ -1,0 +1,33 @@
+meta {
+  name: Editar bahía libre
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{base_url}}/almacen/bahias/{{bahia_id}}/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "recinto_cfs": "CFS El Alto - Sede Central LogiCorp",
+    "codigo_bahia": "B-09A"
+  }
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Editar bahía libre
+  - **Propósito:** Actualiza el código o recinto de una bahía mientras esté `Libre` (usar `DELETE` en la misma URL para borrarla).
+  - **Roles permitidos:** `admin`, `operador_almacen`
+  - **Entrada:** JSON `{ recinto_cfs, codigo_bahia }`.
+  - **Salida:** 200 `BahiaResumen`; 409 si está ocupada o en cuarentena.
+  - **Base de datos (tablas/vistas/triggers):** `bahia_transito`, `trg_auditoria_automatica`.
+}

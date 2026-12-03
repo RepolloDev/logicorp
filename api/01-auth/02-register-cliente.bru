@@ -1,0 +1,45 @@
+meta {
+  name: Autoregistro de cliente
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/auth/register/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "razon_social": "Importadora Andes S.R.L.",
+    "nit_rut": "3098123015",
+    "telefono": "+591 71239988",
+    "direccion": "Av. 6 de Marzo #890, El Alto",
+    "nombre": "Valeria Quispe",
+    "correo": "operaciones@andes.bo",
+    "password": "ClaveSegura2026"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201 && res.body) {
+    if (res.body.access) bru.setEnvVar("access_token", res.body.access);
+    if (res.body.refresh) bru.setEnvVar("refresh_token", res.body.refresh);
+  }
+}
+
+tests {
+  test("Responde HTTP 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  ## Autoregistro de cliente
+  - **Propósito:** Crea una empresa cliente activa y su cuenta de usuario con rol `cliente`, emitiendo tokens JWT.
+  - **Roles permitidos:** Público
+  - **Entrada:** JSON con datos de empresa y usuario.
+  - **Salida:** 201 `{ access, refresh, user, redirect_to: '/cliente' }`; 409 NIT/RUT o correo duplicado.
+  - **Base de datos (tablas/vistas/triggers):** `cliente`, `usuario`, `trg_auditoria_automatica`.
+}

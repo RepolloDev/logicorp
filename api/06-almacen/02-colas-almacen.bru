@@ -1,0 +1,26 @@
+meta {
+  name: Colas de recepción y arribo
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/almacen/colas/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Colas de recepción y arribo
+  - **Propósito:** Lista envíos listos para check-in en origen y arribos listos para check-in en destino.
+  - **Roles permitidos:** `admin`, `operador_almacen`, `gerente`
+  - **Entrada:** Sin cuerpo.
+  - **Salida:** 200 `{ recepcionOrigen, arribosDestino }`.
+  - **Base de datos (tablas/vistas/triggers):** `v_almacen_colas`.
+}

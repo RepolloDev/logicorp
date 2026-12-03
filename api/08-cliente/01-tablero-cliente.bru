@@ -1,0 +1,26 @@
+meta {
+  name: Tablero del Portal Cliente
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/cliente/tablero/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Tablero del Portal Cliente
+  - **Propósito:** Entrega perfil comercial, KPIs propios, viajes activos de sus envíos y envíos resumidos para el mapa.
+  - **Roles permitidos:** `cliente` (filtrado por `request.user.id_cliente`)
+  - **Entrada:** Sin cuerpo.
+  - **Salida:** 200 `{ perfil, kpis, viajesActivos, envios }` (sin costos internos).
+  - **Base de datos (tablas/vistas/triggers):** `cliente`, `v_cliente_envios`, `v_viajes_resumen`.
+}

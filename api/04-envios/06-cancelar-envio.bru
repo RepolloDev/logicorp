@@ -1,0 +1,32 @@
+meta {
+  name: Cancelar envío
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{base_url}}/envios/{{envio_id}}/cancelar/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "motivo": "Cancelación formal solicitada por el importador."
+  }
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Cancelar envío
+  - **Propósito:** Cancela un envío antes de salir a ruta, liberando viaje o bahía ocupada.
+  - **Roles permitidos:** `admin`, `operador_interno`
+  - **Entrada:** JSON `{ motivo }`.
+  - **Salida:** 200 `EnvioDetalle`; 409 si ya está en tránsito o cerrado.
+  - **Base de datos (tablas/vistas/triggers):** `envio`, `bahia_transito`, `hito_seguimiento`, `trg_auditoria_automatica`.
+}

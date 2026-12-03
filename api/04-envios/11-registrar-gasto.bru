@@ -1,0 +1,33 @@
+meta {
+  name: Registrar gasto imprevisto
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{base_url}}/envios/{{envio_id}}/gastos/
+  body: multipartForm
+  auth: inherit
+}
+
+body:multipart-form {
+  concepto: Estadía adicional en complejo fronterizo
+  monto_usd: 180.00
+  es_facturable_cliente: true
+  archivo_respaldo: @file(./respaldo-gasto.pdf)
+}
+
+tests {
+  test("Responde HTTP 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  ## Registrar gasto imprevisto
+  - **Propósito:** Agrega un gasto extraordinario; el trigger exige respaldo si es facturable y bloquea cambios si la factura está cerrada.
+  - **Roles permitidos:** `admin`, `operador_interno`
+  - **Entrada:** `multipart/form-data` `{ concepto, monto_usd, es_facturable_cliente, archivo_respaldo? }`.
+  - **Salida:** 201 `EnvioDetalle` con totales recalculados desde `v_facturas_resumen`.
+  - **Base de datos (tablas/vistas/triggers):** `gasto_imprevisto`, `trg_gasto_validar_respaldo`, `v_facturas_resumen`.
+}

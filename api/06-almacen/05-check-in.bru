@@ -1,0 +1,38 @@
+meta {
+  name: Registrar ingreso físico (Check-in)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/almacen/check-in/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "id_envio": 1,
+    "id_bahia": 1,
+    "etapa": "origen",
+    "peso_bascula_kg": 12480,
+    "bultos_recibidos": 16,
+    "precinto_intacto": true,
+    "observaciones": "Ingreso conforme en báscula calibrada."
+  }
+}
+
+tests {
+  test("Responde HTTP 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  ## Registrar ingreso físico (Check-in)
+  - **Propósito:** Registra verificación en báscula, bultos y precinto; el trigger evalúa tolerancia 2% y deriva a cuarentena automáticamente si hay anomalía.
+  - **Roles permitidos:** `admin`, `operador_almacen`
+  - **Entrada:** JSON `{ id_envio, id_bahia, etapa, peso_bascula_kg, bultos_recibidos, precinto_intacto, observaciones? }`.
+  - **Salida:** 201 `{ bahia, envio, cuarentena, motivosAnomalia }`.
+  - **Base de datos (tablas/vistas/triggers):** `movimiento_almacen`, `trg_movimiento_almacen_reglas`, `v_almacen_bahias`.
+}

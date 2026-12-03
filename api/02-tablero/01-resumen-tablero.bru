@@ -1,0 +1,26 @@
+meta {
+  name: Obtener resumen del tablero
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/tablero/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Obtener resumen del tablero
+  - **Propósito:** Retorna en una sola consulta KPIs operativos, KPIs financieros, viajes en ruta y alertas abiertas.
+  - **Roles permitidos:** `admin`, `operador_interno`, `gerente` (KPIs financieros solo para `admin` y `gerente`)
+  - **Entrada:** Sin cuerpo.
+  - **Salida:** 200 `{ kpisOperativos, kpisFinancieros?, viajesEnRuta, alertasActivas }`.
+  - **Base de datos (tablas/vistas/triggers):** `v_tablero_kpis`, `v_viajes_resumen`, `alerta`.
+}

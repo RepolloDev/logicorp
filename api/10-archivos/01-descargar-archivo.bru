@@ -1,0 +1,31 @@
+meta {
+  name: Descargar archivo protegido
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/archivos/descargar/
+  body: none
+  auth: inherit
+}
+
+params:query {
+  entidad: documento
+  id: {{documento_id}}
+}
+
+tests {
+  test("Estado HTTP esperado", function() {
+    expect(res.getStatus() === 200 || res.getStatus() === 302).to.be.true;
+  });
+}
+
+docs {
+  ## Descargar archivo protegido
+  - **Propósito:** Valida permisos sobre el archivo y entrega el stream binario (local) o una URL prefirmada de 5 min (Supabase Storage / S3).
+  - **Roles permitidos:** Todos autenticados (validando rol y propiedad para `cliente`)
+  - **Entrada:** Query `?entidad=documento|gasto|aduana|pod&id={id}`.
+  - **Salida:** 200 binario o 302 / `{ url, expiraEnSegundos: 300 }`; 403 si un cliente intenta descargar archivo privado o de otra empresa.
+  - **Base de datos (tablas/vistas/triggers):** `documento_envio`, `gasto_imprevisto`, `tramite_aduanero`, `movimiento_almacen`, `envio`.
+}

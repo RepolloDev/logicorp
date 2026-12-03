@@ -1,0 +1,31 @@
+meta {
+  name: Listar solicitudes comerciales
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/solicitudes/
+  body: none
+  auth: inherit
+}
+
+params:query {
+  ~estado: Cotizada
+  ~q: 
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Listar solicitudes comerciales
+  - **Propósito:** Lista las solicitudes comerciales con filtro opcional por estado o búsqueda.
+  - **Roles permitidos:** `admin`, `operador_interno`, `gerente` (solo lectura)
+  - **Entrada:** Query opcional `?estado=&q=`.
+  - **Salida:** 200 `SolicitudResumen[]`.
+  - **Base de datos (tablas/vistas/triggers):** `solicitud_servicio`, `cliente`, `v_rutas_detalle`.
+}

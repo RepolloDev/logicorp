@@ -1,0 +1,33 @@
+meta {
+  name: Crear bahía CFS
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/almacen/bahias/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "recinto_cfs": "CFS El Alto - Sede Central LogiCorp",
+    "codigo_bahia": "B-09"
+  }
+}
+
+tests {
+  test("Responde HTTP 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  ## Crear bahía CFS
+  - **Propósito:** Agrega una nueva bahía libre al recinto especificado.
+  - **Roles permitidos:** `admin`, `operador_almacen`
+  - **Entrada:** JSON `{ recinto_cfs, codigo_bahia }`.
+  - **Salida:** 201 `BahiaResumen`.
+  - **Base de datos (tablas/vistas/triggers):** `bahia_transito`.
+}

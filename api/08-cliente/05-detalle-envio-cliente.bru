@@ -1,0 +1,26 @@
+meta {
+  name: Detalle de envío para cliente
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/cliente/envios/{{envio_id}}/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Detalle de envío para cliente
+  - **Propósito:** Entrega el seguimiento completo del envío filtrando hitos públicos, documentos visibles y gastos facturables.
+  - **Roles permitidos:** `cliente` (solo si el envío pertenece a su empresa)
+  - **Entrada:** Parámetro `envio_id`.
+  - **Salida:** 200 `ClienteEnvioDetalle`; 403/404 si pertenece a otro cliente.
+  - **Base de datos (tablas/vistas/triggers):** `v_cliente_envios`, `v_viajes_resumen`, `hito_seguimiento`, `documento_envio`, `gasto_imprevisto`, `tramite_aduanero`.
+}

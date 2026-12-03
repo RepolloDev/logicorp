@@ -1,0 +1,31 @@
+meta {
+  name: Listar viajes
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/viajes/
+  body: none
+  auth: inherit
+}
+
+params:query {
+  ~estado: 
+  ~q: 
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Listar viajes
+  - **Propósito:** Lista los viajes con carga acumulada, capacidad y última telemetría GPS.
+  - **Roles permitidos:** `admin`, `operador_interno`, `gerente`
+  - **Entrada:** Query opcional `?estado=&q=`.
+  - **Salida:** 200 `ViajeResumen[]`.
+  - **Base de datos (tablas/vistas/triggers):** `v_viajes_resumen`.
+}

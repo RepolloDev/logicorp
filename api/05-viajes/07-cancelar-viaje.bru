@@ -1,0 +1,32 @@
+meta {
+  name: Cancelar viaje programado
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/viajes/{{viaje_id}}/cancelar/
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "motivo": "Reprogramación por mantenimiento preventivo de unidad."
+  }
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Cancelar viaje programado
+  - **Propósito:** Cancela un viaje en estado `Programado` y desvincula sus envíos.
+  - **Roles permitidos:** `admin`, `operador_interno`
+  - **Entrada:** JSON `{ motivo }`.
+  - **Salida:** 200 `ViajeResumen`; 409 si ya está en ruta.
+  - **Base de datos (tablas/vistas/triggers):** `viaje`, `trg_viaje_sincronizar_flota_y_envios`, `trg_auditoria_automatica`.
+}

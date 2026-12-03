@@ -1,0 +1,31 @@
+meta {
+  name: Listar clientes
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/catalogos/clientes/
+  body: none
+  auth: inherit
+}
+
+params:query {
+  ~q: 
+  ~estado: 
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Listar clientes
+  - **Propósito:** Lista clientes del catálogo (usar `POST` en la misma URL para crear un cliente).
+  - **Roles permitidos:** `admin`, `operador_interno`
+  - **Entrada:** Query opcional `?q=&estado=`.
+  - **Salida:** 200 `ClienteResumen[]`.
+  - **Base de datos (tablas/vistas/triggers):** `cliente`.
+}

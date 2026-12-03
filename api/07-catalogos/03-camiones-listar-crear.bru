@@ -1,0 +1,26 @@
+meta {
+  name: Listar camiones
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/catalogos/camiones/
+  body: none
+  auth: inherit
+}
+
+tests {
+  test("Responde HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  ## Listar camiones
+  - **Propósito:** Lista las unidades de flota con su `tipo_unidad`, capacidad y estado (`POST` para crear, `PATCH`/`DELETE` en `/catalogos/camiones/{id}/`).
+  - **Roles permitidos:** `admin`, `operador_interno`
+  - **Entrada:** Sin cuerpo.
+  - **Salida:** 200 `CamionResumen[]`.
+  - **Base de datos (tablas/vistas/triggers):** `camion`, `trg_camion_bloquear_en_ruta`.
+}
