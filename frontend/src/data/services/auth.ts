@@ -1,8 +1,9 @@
 import {
+  AUTH_SOURCE,
   clearAuthTokens,
-  DATA_SOURCE,
   DataClientError,
   djangoRequest,
+  getAccessToken,
   getRefreshToken,
   setAuthTokens,
 } from "@data/client";
@@ -22,7 +23,10 @@ import type {
 
 export const authService = {
   async me(): Promise<SessionUser> {
-    if (DATA_SOURCE === "django") {
+    if (AUTH_SOURCE === "django") {
+      if (!getAccessToken() && !getRefreshToken()) {
+        throw new DataClientError("Sesión no iniciada.", 401);
+      }
       return djangoRequest<SessionUser>("/auth/me/");
     }
     await mockDelay(0);
@@ -30,7 +34,7 @@ export const authService = {
   },
 
   async login(payload: LoginPayload): Promise<AuthResponse> {
-    if (DATA_SOURCE === "django") {
+    if (AUTH_SOURCE === "django") {
       const res = await djangoRequest<AuthResponse>("/auth/login/", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -54,7 +58,7 @@ export const authService = {
   },
 
   async register(payload: RegisterClientPayload): Promise<AuthResponse> {
-    if (DATA_SOURCE === "django") {
+    if (AUTH_SOURCE === "django") {
       const res = await djangoRequest<AuthResponse>("/auth/register/", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -105,13 +109,18 @@ export const authService = {
   },
 
   async logout(): Promise<{ ok: boolean }> {
-    if (DATA_SOURCE === "django") {
+    if (AUTH_SOURCE === "django") {
       const refresh = getRefreshToken();
       try {
-        return await djangoRequest<{ ok: boolean }>("/auth/logout/", {
-          method: "POST",
-          body: JSON.stringify(refresh ? { refresh } : {}),
-        });
+        if (getAccessToken()) {
+          return await djangoRequest<{ ok: boolean }>("/auth/logout/", {
+            method: "POST",
+            body: JSON.stringify(refresh ? { refresh } : {}),
+          });
+        }
+        return { ok: true };
+      } catch {
+        return { ok: true };
       } finally {
         clearAuthTokens();
       }

@@ -1,6 +1,6 @@
 import { navigate } from "astro:transitions/client";
 import { createMemo, createSignal, For, onSettled } from "solid-js";
-import { dataMiddleware } from "@data/index";
+import { AUTH_SOURCE, clearAuthTokens, dataMiddleware } from "@data/index";
 import { sessionStore, useState } from "@stores/index";
 
 interface Props {
@@ -48,6 +48,19 @@ export default function ClienteSidebarShell(props: Props) {
     syncPath();
     document.addEventListener("astro:after-swap", syncPath);
     document.addEventListener("astro:page-load", syncPath);
+
+    if (AUTH_SOURCE === "django") {
+      void dataMiddleware.auth
+        .me()
+        .then((me) => {
+          sessionStore.set(me);
+        })
+        .catch(() => {
+          clearAuthTokens();
+          void navigate("/auth/login");
+        });
+    }
+
     return () => {
       document.removeEventListener("astro:after-swap", syncPath);
       document.removeEventListener("astro:page-load", syncPath);

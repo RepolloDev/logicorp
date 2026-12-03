@@ -17,6 +17,9 @@ export class DataClientError extends Error {
 export const DATA_SOURCE: DataSourceMode =
   import.meta.env.PUBLIC_DATA_SOURCE === "django" ? "django" : "mock";
 
+export const AUTH_SOURCE: DataSourceMode =
+  import.meta.env.PUBLIC_AUTH_SOURCE === "mock" ? "mock" : "django";
+
 export const API_BASE_URL = (
   import.meta.env.PUBLIC_API_BASE_URL || "http://localhost:8000/api"
 ).replace(/\/$/, "");
@@ -174,10 +177,19 @@ export async function djangoRequest<T>(
       } catch {
         body = null;
       }
-      const message =
-        typeof body === "object" && body !== null && "detail" in body
-          ? String((body as { detail: unknown }).detail)
-          : `Error HTTP ${err.response.status}`;
+      let message = `Error HTTP ${err.response.status}`;
+      if (typeof body === "object" && body !== null) {
+        if ("detail" in body) {
+          message = String((body as { detail: unknown }).detail);
+        } else {
+          const firstEntry = Object.entries(body as Record<string, unknown>)[0];
+          if (firstEntry) {
+            const [field, val] = firstEntry;
+            const text = Array.isArray(val) ? String(val[0]) : String(val);
+            message = `${field}: ${text}`;
+          }
+        }
+      }
       throw new DataClientError(message, err.response.status, body);
     }
     throw new DataClientError(

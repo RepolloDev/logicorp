@@ -1,43 +1,47 @@
-# Astro Starter Kit: Minimal
+# LogiCorp Frontend
 
-```sh
-bun create astro@latest -- --template minimal
+Interfaz web de LogiCorp construida con Astro (SSR Node), SolidJS, BeerCSS, MapLibre GL y `ky`.
+
+## Requisitos
+
+- [`bun`](https://bun.sh/)
+
+## Configuración y arranque
+
+```bash
+cd frontend
+bun install
+cp .env.example .env
+bun run dev
 ```
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+Servidor de desarrollo en `http://localhost:4321`.
 
-## 🚀 Project Structure
+### Variables de entorno (`.env`)
 
-Inside of your Astro project, you'll see the following folders and files:
-
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
+```env
+PUBLIC_AUTH_SOURCE=django
+PUBLIC_DATA_SOURCE=mock
+PUBLIC_API_BASE_URL=http://localhost:8000/api
+PUBLIC_MAP_STYLE_URL=
 ```
 
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
+- `PUBLIC_AUTH_SOURCE=django`: conecta `/auth/login`, `/auth/register`, verificación de sesión (`/api/auth/me/`) y cierre de sesión con el backend Django JWT. Usa `mock` si quieres trabajar sin servidor backend.
+- `PUBLIC_DATA_SOURCE=mock`: mantiene los demás módulos operando con datos locales hasta habilitar sus endpoints en Django.
 
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
+## Comandos
 
-Any static assets, like images, can be placed in the `public/` directory.
+| Comando | Descripción |
+|---|---|
+| `bun run dev` | Inicia el servidor de desarrollo en `localhost:4321` |
+| `bun run check` | Verifica tipos de Astro y TypeScript |
+| `bun run build` | Compila la aplicación SSR en `dist/` |
+| `bun run preview` | Sirve la compilación generada en `dist/` |
 
-## 🧞 Commands
+## Módulos principales (`src/pages/`)
 
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `bun install`             | Installs dependencies                            |
-| `bun dev`             | Starts local dev server at `localhost:4321`      |
-| `bun build`           | Build your production site to `./dist/`          |
-| `bun preview`         | Preview your build locally, before deploying     |
-| `bun astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `bun astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+- `/auth/login` y `/auth/register`: inicio de sesión JWT y autoregistro de clientes.
+- `/tablero`: KPIs operativos/financieros, mapa de viajes activos y alertas.
+- `/solicitudes`, `/envios`, `/viajes`, `/almacen`, `/gps-sim`: operación logística.
+- `/catalogos/*`: clientes, camiones, conductores, rutas, geocercas, usuarios y auditoría.
+- `/cliente/*`: Portal Cliente aislado por empresa.

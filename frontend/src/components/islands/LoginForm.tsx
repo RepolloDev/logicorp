@@ -2,6 +2,7 @@ import { navigate } from "astro:transitions/client";
 import { createSignal, For, Show } from "solid-js";
 import AlertBanner from "@components/ui/AlertBanner";
 import {
+  AUTH_SOURCE,
   DataClientError,
   dataMiddleware,
   DEMO_USERS,
@@ -23,7 +24,29 @@ export default function LoginForm() {
   const [error, setError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
 
-  const enterAsRole = (role: UserRole) => {
+  const enterAsRole = async (role: UserRole) => {
+    setError(null);
+    if (AUTH_SOURCE === "django") {
+      setSubmitting(true);
+      try {
+        const res = await dataMiddleware.auth.login({
+          correo: DEMO_USERS[role].email,
+          password: "demo1234",
+        });
+        sessionStore.set(res.user);
+        void navigate(res.redirect_to || "/tablero");
+      } catch (err) {
+        if (err instanceof DataClientError) {
+          setError(err.message);
+        } else {
+          setError("No se pudo conectar con el servidor de autenticación.");
+        }
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     switchDemoRole(role);
     void dataMiddleware.auth.switchMockRole(role);
     const target =
@@ -166,7 +189,8 @@ export default function LoginForm() {
                   "justify-content": "space-between",
                   "padding-inline": "0.875rem",
                 }}
-                onClick={() => enterAsRole(entry.role)}
+                disabled={submitting()}
+                onClick={() => void enterAsRole(entry.role)}
               >
                 <span
                   style={{
