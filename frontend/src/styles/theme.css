@@ -32,7 +32,7 @@ body.light {
   --surface-container-high: #dbe6dd;
   --surface-container-highest: #d2dfd4;
 
-  /* Tokens de diseño LogiCorp (documentados en frontend/DESIGN.md) */
+  /* Tokens de diseño LogiCorp */
   --lc-radius-none: 0;
   --lc-radius-xs: 0.25rem;
   --lc-radius-sm: 0.375rem;
