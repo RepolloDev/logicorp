@@ -23,6 +23,8 @@ ALLOWED_HOSTS = [
     for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if h.strip()
 ]
+if os.environ.get("VERCEL") == "1" and ".vercel.app" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(".vercel.app")
 
 # Solo apps necesarias: evita tablas de relleno de Django (auth_*, django_admin_*, django_session, contenttypes)
 INSTALLED_APPS = [

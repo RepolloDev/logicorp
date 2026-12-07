@@ -1,8 +1,15 @@
+from django.http import JsonResponse
 from django.urls import include, path
 
 from api.core.archivos import DescargarArchivoView
 
+
+def _health(_request):
+    return JsonResponse({"status": "ok", "service": "logicorp-api"})
+
+
 urlpatterns = [
+    path("health/", _health, name="health"),
     path("auth/", include("api.auth.urls")),
     path("", include("api.tablero.urls")),
     path("", include("api.catalogos.urls")),

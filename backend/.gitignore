@@ -27,3 +27,5 @@ staticfiles/
 .vscode/
 .idea/
 .DS_Store
+.vercel
+.env*
