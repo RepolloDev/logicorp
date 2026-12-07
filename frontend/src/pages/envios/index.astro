@@ -1,23 +1,11 @@
 ---
-import EnviosView from "@components/islands/EnviosView";
-import NuevoEnvioButton from "@components/islands/NuevoEnvioButton";
-import { dataMiddleware } from "@data/index";
+import EnviosView from "@components/envios/EnviosView";
+import NuevoEnvioButton from "@components/envios/NuevoEnvioButton";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
-
-const [envios, clientes, rutas] = await Promise.all([
-  dataMiddleware.envios.list(),
-  dataMiddleware.catalogos.clientes(),
-  dataMiddleware.rutas.list(),
-]);
 ---
 
 <SidebarLayout title="Envíos" pageTitle="Órdenes de envío">
   <NuevoEnvioButton slot="actions" client:load />
 
-  <EnviosView
-    client:load
-    initialEnvios={envios}
-    clientes={clientes}
-    rutas={rutas}
-  />
+  <EnviosView client:load />
 </SidebarLayout>

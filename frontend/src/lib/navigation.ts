@@ -1,10 +1,10 @@
-import type { UserRole } from "@data/types";
+import type { RolUsuario } from "@api/index";
 
 export interface NavSubItem {
   label: string;
   href: string;
   icon: string;
-  roles: UserRole[];
+  roles: RolUsuario[];
   extraActivePrefixes?: string[];
 }
 
@@ -12,7 +12,7 @@ export interface NavItem {
   label: string;
   href: string;
   icon: string;
-  roles: UserRole[];
+  roles: RolUsuario[];
   children?: NavSubItem[];
 }
 
@@ -96,7 +96,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Simulador GPS",
     href: "/gps-sim",
     icon: "satellite_alt",
-    roles: ["admin", "operador_interno"],
+    roles: ["admin"],
   },
 ];
 

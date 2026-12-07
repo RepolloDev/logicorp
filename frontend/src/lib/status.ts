@@ -1,19 +1,19 @@
 import type {
-  AlertaSeverity,
-  BahiaStatus,
-  CamionStatus,
   CanalAduana,
-  ClientStatus,
-  EnvioStatus,
+  EstadoBahia,
+  EstadoCamion,
+  EstadoCliente,
   EstadoCobroFactura,
+  EstadoEnvio,
+  EstadoSolicitud,
+  EstadoViaje,
   ModuloHito,
-  SolicitudStatus,
+  RolUsuario,
+  SeveridadAlerta,
   TipoAlerta,
   TipoDocumentoEnvio,
   TipoZonaGeocerca,
-  UserRole,
-  ViajeStatus,
-} from "@data/types";
+} from "@api/index";
 
 export interface BadgeMeta {
   label: string;
@@ -21,7 +21,7 @@ export interface BadgeMeta {
   icon?: string;
 }
 
-export const ENVIO_STATUS_ORDER: EnvioStatus[] = [
+export const ENVIO_STATUS_ORDER: EstadoEnvio[] = [
   "Registrado",
   "VerificadoOrigen",
   "EnPausa",
@@ -35,7 +35,7 @@ export const ENVIO_STATUS_ORDER: EnvioStatus[] = [
   "Cancelado",
 ];
 
-export const ENVIO_STATUS_META: Record<EnvioStatus, BadgeMeta> = {
+export const ENVIO_STATUS_META: Record<EstadoEnvio, BadgeMeta> = {
   Registrado: {
     label: "Registrado",
     toneClass: "surface-container-highest",
@@ -82,7 +82,7 @@ export const ENVIO_STATUS_META: Record<EnvioStatus, BadgeMeta> = {
   },
 };
 
-export const SOLICITUD_STATUS_META: Record<SolicitudStatus, BadgeMeta> = {
+export const SOLICITUD_STATUS_META: Record<EstadoSolicitud, BadgeMeta> = {
   Abierta: {
     label: "Abierta",
     toneClass: "blue2 black-text",
@@ -101,7 +101,7 @@ export const SOLICITUD_STATUS_META: Record<SolicitudStatus, BadgeMeta> = {
   },
 };
 
-export const VIAJE_STATUS_META: Record<ViajeStatus, BadgeMeta> = {
+export const VIAJE_STATUS_META: Record<EstadoViaje, BadgeMeta> = {
   Programado: {
     label: "Programado",
     toneClass: "blue2 black-text",
@@ -120,7 +120,7 @@ export const VIAJE_STATUS_META: Record<ViajeStatus, BadgeMeta> = {
   },
 };
 
-export const CLIENT_STATUS_META: Record<ClientStatus, BadgeMeta> = {
+export const CLIENT_STATUS_META: Record<EstadoCliente, BadgeMeta> = {
   Activo: {
     label: "Activo",
     toneClass: "primary-container",
@@ -135,7 +135,7 @@ export const CLIENT_STATUS_META: Record<ClientStatus, BadgeMeta> = {
   },
 };
 
-export const CAMION_STATUS_META: Record<CamionStatus, BadgeMeta> = {
+export const CAMION_STATUS_META: Record<EstadoCamion, BadgeMeta> = {
   Disponible: {
     label: "Disponible",
     toneClass: "primary-container",
@@ -150,7 +150,7 @@ export const CAMION_STATUS_META: Record<CamionStatus, BadgeMeta> = {
   },
 };
 
-export const BAHIA_STATUS_META: Record<BahiaStatus, BadgeMeta> = {
+export const BAHIA_STATUS_META: Record<EstadoBahia, BadgeMeta> = {
   Libre: {
     label: "Libre",
     toneClass: "primary-container",
@@ -208,7 +208,7 @@ export const TIPO_ZONA_META: Record<TipoZonaGeocerca, BadgeMeta> = {
 };
 
 export const CANAL_ADUANA_META: Record<
-  Exclude<CanalAduana, null> | "SinTramite",
+  CanalAduana | "SinTramite",
   BadgeMeta
 > = {
   Pendiente: {
@@ -238,7 +238,7 @@ export const CANAL_ADUANA_META: Record<
   },
 };
 
-export const USER_ROLE_META: Record<UserRole, BadgeMeta> = {
+export const USER_ROLE_META: Record<RolUsuario, BadgeMeta> = {
   admin: {
     label: "Administrador",
     toneClass: "primary-container",
@@ -286,13 +286,13 @@ export const ALERTA_TIPO_LABELS: Record<TipoAlerta, string> = {
   CuarentenaAlmacen: "Cuarentena en Almacén",
 };
 
-export const ALERTA_SEVERITY_META: Record<AlertaSeverity, BadgeMeta> = {
+export const ALERTA_SEVERITY_META: Record<SeveridadAlerta, BadgeMeta> = {
   Alta: { label: "Alta", toneClass: "error-container" },
   Media: { label: "Media", toneClass: "amber2 black-text" },
   Baja: { label: "Baja", toneClass: "tertiary-container" },
 };
 
-export function getCanalMeta(canal: CanalAduana): BadgeMeta {
+export function getCanalMeta(canal: CanalAduana | null | undefined): BadgeMeta {
   if (!canal) return CANAL_ADUANA_META.SinTramite;
   return CANAL_ADUANA_META[canal];
 }

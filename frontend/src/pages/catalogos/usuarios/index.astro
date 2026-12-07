@@ -1,13 +1,7 @@
 ---
 import CatalogCreateButton from "@components/catalogos/CatalogCreateButton";
 import UsuariosView from "@components/catalogos/UsuariosView";
-import { dataMiddleware } from "@data/index";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
-
-const [usuarios, clientes] = await Promise.all([
-  dataMiddleware.catalogos.usuarios(),
-  dataMiddleware.catalogos.clientes(),
-]);
 ---
 
 <SidebarLayout title="Usuarios y Roles" pageTitle="Catálogo de Usuarios y Roles">
@@ -20,9 +14,5 @@ const [usuarios, clientes] = await Promise.all([
     roles={["admin"]}
   />
 
-  <UsuariosView
-    client:load
-    initialUsuarios={usuarios}
-    clientes={clientes}
-  />
+  <UsuariosView client:load />
 </SidebarLayout>

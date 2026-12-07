@@ -1,15 +1,18 @@
 """
 Carga de catálogos maestros de LogiCorp:
-- 21 geocercas del corredor Bolivia-Chile
-- 10 rutas bidireccionales (importación y exportación) con nodos ordenados
-- 10 empresas clientes
-- 7 usuarios de sistema (5 roles, contraseñas hasheadas)
-- 7 camiones de flota
-- 6 conductores
+- 21 geocercas reales del corredor Bolivia-Chile (infraestructura geográfica)
+- 10 rutas bidireccionales reales (importación y exportación) con nodos ordenados
+- 11 empresas clientes (2 vinculadas a cuentas demo + 9 generadas con Faker)
+- 7 usuarios demo (5 roles, contraseñas hasheadas con PBKDF2)
+- 10 camiones de flota generados con Faker
+- 9 conductores generados con Faker
 - 7 bahías de almacén CFS (El Alto, Oruro, Santa Cruz)
 """
 
+import random
 from decimal import Decimal
+
+from faker import Faker
 
 from logicorp.models import (
     BahiaTransito,
@@ -25,7 +28,7 @@ from logicorp.models import (
     TipoVinculacion,
     TipoZonaGeocerca,
 )
-from seed.scripts.usuarios import poblar_usuarios
+from seed.scripts.usuarios import CLIENTES_DEMO_USUARIOS, poblar_usuarios
 
 GEOCERCAS_DATA = [
     ("BO-LPB-HQ", "CFS El Alto - Sede Central LogiCorp", TipoZonaGeocerca.ALMACEN, "El Alto, Bolivia", "Sede propia + Almacén (320 pallets)", "-16.544200", "-68.188600", "1500.00"),
@@ -64,39 +67,6 @@ RUTAS_DATA = [
     ("R-ORU-ANT", "Oruro -> Puerto Antofagasta (Exportación Avaroa / Ollagüe)", "956.15", "2380.00", ["BO-ORU-HUB", "FR-AVR-OLL", "CL-ANT-PRT"]),
 ]
 
-CLIENTES_DATA = [
-    ("andina", "Andina Import S.R.L.", "1028459021", "+591 71234567", "logistica@andinaimport.bo", "Av. 6 de Marzo #420, El Alto"),
-    ("distsur", "Distribuidora Sur Ltda.", "2045198014", "+591 72348910", "operaciones@distsur.bo", "Av. Circunvalación #115, Oruro"),
-    ("altiplano", "Altiplano Textil S.A.", "3019842019", "+591 76543210", "comex@altiplanotextil.bo", "Zona Senkata Km 8, El Alto"),
-    ("agrooriente", "AgroOriente S.R.L.", "4098123011", "+591 78112233", "export@agrooriente.bo", "Parque Industrial Mz. 14, Santa Cruz"),
-    ("pacifico", "Importadora Pacífico Norte S.A.", "76412980-4", "+56 9 8412 5530", "despachos@pacificonorte.cl", "Av. Máximo Lira #810, Arica"),
-    ("ferreind", "Ferretería Industrial Cochabamba Ltda.", "5120934018", "+591 70741288", "compras@ferreindcbba.bo", "Av. Blanco Galindo Km 6, Cochabamba"),
-    ("minera", "Minera Cordillera Blanca S.R.L.", "1890345022", "+591 71894510", "logistica@cordillerablanca.bo", "Zona Norte Av. 6 de Agosto #940, Oruro"),
-    ("quimica", "Química del Valle S.A.", "6234871015", "+591 72219044", "supply@quimicaval.bo", "Av. Petrolera Km 5, Cochabamba"),
-    ("electroandes", "ElectroAndes Distribuciones S.R.L.", "3345109027", "+591 77531029", "importaciones@electroandes.bo", "Av. Arce #2450, La Paz"),
-    ("zofri", "Comercializadora Zofri Express Ltda.", "77104821-9", "+56 9 9120 4481", "operaciones@zofriexpress.cl", "Recinto Amurallado Manzana 7, Iquique"),
-    ("baja_demo", "Importaciones Altiplano Sur S.R.L.", "9910234011", "+591 71009988", "contacto@altiplanosur.bo", "Av. Blanco Galindo Km 4, Cochabamba"),
-]
-
-CAMIONES_DATA = [
-    ("4582-LPT", "Furgón seco · Volvo FH 460", "28000.00", EstadoCamion.DISPONIBLE),
-    ("3910-SCZ", "Furgón seco · Scania R450", "28000.00", EstadoCamion.DISPONIBLE),
-    ("1120-ORU", "Plataforma con lona · Mercedes Actros 2645", "24000.00", EstadoCamion.DISPONIBLE),
-    ("2790-LPZ", "Furgón seco · Volvo FH 500", "28000.00", EstadoCamion.DISPONIBLE),
-    ("5104-CBB", "Sider / Cortinero · Scania G410", "20000.00", EstadoCamion.DISPONIBLE),
-    ("6028-LPZ", "Plataforma con lona · Volvo FMX 440", "26000.00", EstadoCamion.DISPONIBLE),
-    ("1945-ORU", "Furgón seco · Mercedes Axor 2544", "22000.00", EstadoCamion.MANTENIMIENTO),
-]
-
-CONDUCTORES_DATA = [
-    ("mario", "Mario Quispe", "Cat. C · 4829102", "+591 71520011", TipoVinculacion.PROPIO),
-    ("pedro", "Pedro Mamani", "Cat. C · 5192831", "+591 72481920", TipoVinculacion.PROPIO),
-    ("luis", "Luis Flores", "Cat. C · 3981204", "+591 70192834", TipoVinculacion.PROPIO),
-    ("carlos", "Carlos Rojas", "Cat. C · 6102938", "+591 76123980", TipoVinculacion.AGREGADO),
-    ("jorge", "Jorge Condori", "Cat. C · 4419280", "+591 71984210", TipoVinculacion.PROPIO),
-    ("raul", "Raúl Gutiérrez", "Cat. C · 5738192", "+591 73459012", TipoVinculacion.AGREGADO),
-]
-
 BAHIAS_DATA = [
     ("B-01", "CFS El Alto - Sede Central LogiCorp"),
     ("B-02", "CFS El Alto - Sede Central LogiCorp"),
@@ -107,12 +77,136 @@ BAHIAS_DATA = [
     ("SRZ-B01", "CFS Santa Cruz - Sucursal Parque Industrial"),
 ]
 
+_SUFIJOS_PLACA = ("LPZ", "LPT", "ORU", "CBB", "SCZ")
+_TIPOS_UNIDAD = (
+    "Furgón seco · Volvo FH 460",
+    "Furgón seco · Volvo FH 500",
+    "Furgón seco · Scania R450",
+    "Plataforma con lona · Mercedes Actros 2645",
+    "Sider / Cortinero · Scania G410",
+    "Plataforma con lona · Volvo FMX 440",
+    "Furgón seco · Mercedes Axor 2544",
+)
+_CIUDADES_CORREDOR = (
+    "El Alto, Bolivia",
+    "La Paz, Bolivia",
+    "Oruro, Bolivia",
+    "Cochabamba, Bolivia",
+    "Santa Cruz de la Sierra, Bolivia",
+    "Arica, Chile",
+    "Iquique, Chile",
+)
+_SUFIJOS_EMPRESA = ("S.R.L.", "S.A.", "Ltda.")
 
-def poblar_catalogos(*, clave_demo: str = "demo1234") -> dict[str, dict]:
-    """Crea todos los catálogos maestros de forma ordenada y retorna índices en memoria."""
+
+def _generar_clientes(fake: Faker, rng: random.Random) -> dict[str, Cliente]:
+    clientes: dict[str, Cliente] = {}
+    nits_usados: set[str] = set()
+
+    for clave, datos in CLIENTES_DEMO_USUARIOS.items():
+        nits_usados.add(datos["nit_rut"])
+        clientes[clave] = Cliente.objects.create(
+            razon_social=datos["razon_social"],
+            nit_rut=datos["nit_rut"],
+            telefono=datos["telefono"],
+            correo_contacto=datos["correo_contacto"],
+            direccion=datos["direccion"],
+            estado=EstadoCliente.ACTIVO,
+        )
+
+    for idx in range(1, 10):
+        ciudad = rng.choice(_CIUDADES_CORREDOR)
+        es_chile = ciudad.endswith("Chile")
+        while True:
+            nit = (
+                f"{rng.randint(70000000, 79999999)}-{rng.randint(0, 9)}"
+                if es_chile
+                else str(rng.randint(1000000000, 9999999999))
+            )
+            if nit not in nits_usados:
+                nits_usados.add(nit)
+                break
+
+        razon = f"{fake.company()} {rng.choice(_SUFIJOS_EMPRESA)}"
+        telefono = (
+            f"+56 9 {rng.randint(7000, 9999)} {rng.randint(1000, 9999)}"
+            if es_chile
+            else f"+591 7{rng.randint(1000000, 9999999)}"
+        )
+        dominio = f"cliente{idx}.{'cl' if es_chile else 'bo'}"
+        correo = f"logistica@{dominio}"
+        direccion = f"{fake.street_address()}, {ciudad}"
+
+        clientes[f"gen_{idx}"] = Cliente.objects.create(
+            razon_social=razon,
+            nit_rut=nit,
+            telefono=telefono,
+            correo_contacto=correo,
+            direccion=direccion,
+            estado=EstadoCliente.ACTIVO,
+        )
+
+    return clientes
+
+
+def _generar_camiones(rng: random.Random, total: int = 10) -> list[Camion]:
+    camiones: list[Camion] = []
+    placas_usadas: set[str] = set()
+    capacidades = (Decimal("22000.00"), Decimal("24000.00"), Decimal("26000.00"), Decimal("28000.00"))
+
+    for idx in range(total):
+        while True:
+            placa = f"{rng.randint(1000, 6999)}-{rng.choice(_SUFIJOS_PLACA)}"
+            if placa not in placas_usadas:
+                placas_usadas.add(placa)
+                break
+
+        estado = EstadoCamion.MANTENIMIENTO if idx == total - 1 else EstadoCamion.DISPONIBLE
+        camiones.append(
+            Camion.objects.create(
+                placa=placa,
+                tipo_unidad=rng.choice(_TIPOS_UNIDAD),
+                capacidad_kg=rng.choice(capacidades),
+                estado=estado,
+            )
+        )
+
+    return camiones
+
+
+def _generar_conductores(fake: Faker, rng: random.Random, total: int = 9) -> list[Conductor]:
+    conductores: list[Conductor] = []
+    licencias_usadas: set[str] = set()
+
+    for idx in range(total):
+        while True:
+            licencia = f"Cat. C · {rng.randint(2000000, 8999999)}"
+            if licencia not in licencias_usadas:
+                licencias_usadas.add(licencia)
+                break
+
+        vinculacion = TipoVinculacion.PROPIO if idx < (total * 2) // 3 else TipoVinculacion.AGREGADO
+        conductores.append(
+            Conductor.objects.create(
+                nombre_completo=f"{fake.first_name()} {fake.last_name()}",
+                licencia=licencia,
+                telefono=f"+591 7{rng.randint(1000000, 9999999)}",
+                tipo_vinculacion=vinculacion,
+            )
+        )
+
+    return conductores
+
+
+def poblar_catalogos(*, clave_demo: str = "demo1234", seed: int = 2026) -> dict:
+    """Crea catálogos geográficos fijos y catálogos operativos generados con Faker."""
+    fake = Faker("es_ES")
+    fake.seed_instance(seed)
+    rng = random.Random(seed)
+
     geocercas: dict[str, Geocerca] = {}
     for codigo, nombre, tipo, ciudad, cat, lat, lng, radio in GEOCERCAS_DATA:
-        geo = Geocerca.objects.create(
+        geocercas[codigo] = Geocerca.objects.create(
             codigo=codigo,
             nombre_zona=nombre,
             tipo_zona=tipo,
@@ -122,9 +216,9 @@ def poblar_catalogos(*, clave_demo: str = "demo1234") -> dict[str, dict]:
             longitud_centro=Decimal(lng),
             radio_metros=Decimal(radio),
         )
-        geocercas[codigo] = geo
 
     rutas: dict[str, Ruta] = {}
+    ruta_nodos: dict[str, list[Geocerca]] = {}
     for codigo, nombre, dist, tarifa, nodos in RUTAS_DATA:
         ruta = Ruta.objects.create(
             codigo=codigo,
@@ -132,44 +226,18 @@ def poblar_catalogos(*, clave_demo: str = "demo1234") -> dict[str, dict]:
             distancia_km=Decimal(dist),
             tarifa_base_usd=Decimal(tarifa),
         )
+        nodos_objs: list[Geocerca] = []
         for orden, cod_geo in enumerate(nodos, start=1):
-            RutaGeocerca.objects.create(
-                ruta=ruta,
-                geocerca=geocercas[cod_geo],
-                orden=orden,
-            )
+            geo = geocercas[cod_geo]
+            RutaGeocerca.objects.create(ruta=ruta, geocerca=geo, orden=orden)
+            nodos_objs.append(geo)
         rutas[codigo] = ruta
+        ruta_nodos[codigo] = nodos_objs
 
-    clientes: dict[str, Cliente] = {}
-    for clave, razon, nit, tel, correo, direccion in CLIENTES_DATA:
-        clientes[clave] = Cliente.objects.create(
-            razon_social=razon,
-            nit_rut=nit,
-            telefono=tel,
-            correo_contacto=correo,
-            direccion=direccion,
-            estado=EstadoCliente.ACTIVO,
-        )
-
+    clientes = _generar_clientes(fake, rng)
     usuarios = poblar_usuarios(clientes, clave_demo=clave_demo)
-
-    camiones: dict[str, Camion] = {}
-    for placa, tipo, cap, estado in CAMIONES_DATA:
-        camiones[placa] = Camion.objects.create(
-            placa=placa,
-            tipo_unidad=tipo,
-            capacidad_kg=Decimal(cap),
-            estado=estado,
-        )
-
-    conductores: dict[str, Conductor] = {}
-    for clave, nombre, lic, tel, vinc in CONDUCTORES_DATA:
-        conductores[clave] = Conductor.objects.create(
-            nombre_completo=nombre,
-            licencia=lic,
-            telefono=tel,
-            tipo_vinculacion=vinc,
-        )
+    camiones = _generar_camiones(rng, total=10)
+    conductores = _generar_conductores(fake, rng, total=9)
 
     bahias: dict[str, BahiaTransito] = {}
     for codigo, recinto in BAHIAS_DATA:
@@ -182,6 +250,7 @@ def poblar_catalogos(*, clave_demo: str = "demo1234") -> dict[str, dict]:
     return {
         "geocercas": geocercas,
         "rutas": rutas,
+        "ruta_nodos": ruta_nodos,
         "clientes": clientes,
         "usuarios": usuarios,
         "camiones": camiones,

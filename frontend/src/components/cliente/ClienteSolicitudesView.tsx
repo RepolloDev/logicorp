@@ -1,36 +1,34 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import {
+  api,
+  ApiError,
+  type Cliente,
+  type ClienteSolicitud,
+  type EstadoSolicitud,
+  type ModalidadCarga,
+  type Ruta,
+  type TipoOperacion,
+} from "@api/index";
 import AlertBanner from "@components/ui/AlertBanner";
 import ConfirmModal from "@components/ui/ConfirmModal";
 import EmptyState from "@components/ui/EmptyState";
-import FilterToolbar, { type FilterOption } from "@components/ui/FilterToolbar";
+import FilterToolbar, {
+  type FilterOption,
+} from "@components/ui/FilterToolbar";
 import RightDrawer from "@components/ui/RightDrawer";
 import RouteSelector from "@components/ui/RouteSelector";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type {
-  ClienteResumen,
-  ClienteSolicitudResumen,
-  Modality,
-  Ruta,
-  SolicitudStatus,
-  TipoOperacion,
-} from "@data/types";
 import { formatKg, formatUsd } from "@lib/format";
 import { SOLICITUD_STATUS_META } from "@lib/status";
-import {
-  catalogDrawerStore,
-  notify,
-  sessionStore,
-  useState,
-} from "@stores/index";
+import { catalogDrawerStore, notify, useState } from "@stores/index";
 
 interface Props {
-  perfil: ClienteResumen;
-  initialSolicitudes: ClienteSolicitudResumen[];
-  rutas: Ruta[];
+  perfil?: Cliente | null;
+  initialSolicitudes?: ClienteSolicitud[];
+  rutas?: Ruta[];
 }
 
-type SolicitudFilter = "Todas" | SolicitudStatus;
+type SolicitudFilter = "Todas" | EstadoSolicitud;
 
 const SOLICITUD_FILTERS: SolicitudFilter[] = [
   "Todas",
@@ -41,23 +39,31 @@ const SOLICITUD_FILTERS: SolicitudFilter[] = [
 ];
 
 export default function ClienteSolicitudesView(props: Props) {
-  const user = useState(sessionStore);
   const activeDrawer = useState(catalogDrawerStore);
 
-  const [solicitudes, setSolicitudes] = createSignal<ClienteSolicitudResumen[]>(
-    () => props.initialSolicitudes,
+  const [perfil, setPerfil] = createSignal<Cliente | null>(
+    props.perfil ?? null,
   );
+  const [solicitudes, setSolicitudes] = createSignal<ClienteSolicitud[]>(
+    props.initialSolicitudes ?? [],
+  );
+  const [rutas, setRutas] = createSignal<Ruta[]>(props.rutas ?? []);
+  const [loading, setLoading] = createSignal(
+    (props.initialSolicitudes?.length ?? 0) === 0 && !props.perfil,
+  );
+  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [filter, setFilter] = createSignal<SolicitudFilter>("Todas");
   const [query, setQuery] = createSignal("");
 
   // Drawer Crear / Editar solicitud abierta
-  const [editingSol, setEditingSol] =
-    createSignal<ClienteSolicitudResumen | null>(null);
+  const [editingSol, setEditingSol] = createSignal<ClienteSolicitud | null>(
+    null,
+  );
   const [rutaId, setRutaId] = createSignal<number | null>(
-    () => props.rutas[0]?.id ?? null,
+    props.rutas?.[0]?.id_ruta ?? null,
   );
   const [tipoOp, setTipoOp] = createSignal<TipoOperacion>("Importacion");
-  const [modalidad, setModalidad] = createSignal<Modality>("FCL");
+  const [modalidad, setModalidad] = createSignal<ModalidadCarga>("FCL");
   const [pesoKg, setPesoKg] = createSignal("15000");
   const [bultos, setBultos] = createSignal("20");
   const [notas, setNotas] = createSignal("");
@@ -66,11 +72,40 @@ export default function ClienteSolicitudesView(props: Props) {
 
   // Modal cancelar solicitud abierta
   const [deleteTarget, setDeleteTarget] =
-    createSignal<ClienteSolicitudResumen | null>(null);
+    createSignal<ClienteSolicitud | null>(null);
   const [deleting, setDeleting] = createSignal(false);
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
 
-  const isAccountBlocked = createMemo(() => props.perfil.estado !== "Activo");
+  onSettled(() => {
+    void Promise.all([
+      api.cliente.obtenerTablero(),
+      api.cliente.listarSolicitudes(),
+      api.catalogos.rutas.listar().catch(() => [] as Ruta[]),
+    ])
+      .then(([tablero, sols, rts]) => {
+        setPerfil(tablero.perfil);
+        setSolicitudes(sols);
+        setRutas(rts);
+        if (rutaId() === null && rts.length > 0) {
+          setRutaId(rts[0].id_ruta);
+        }
+      })
+      .catch((err) => {
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "No se pudieron cargar tus solicitudes.",
+        );
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  });
+
+  const isAccountBlocked = createMemo(() => {
+    const p = perfil();
+    return Boolean(p && p.estado !== "Activo");
+  });
   const isCreateBlocked = createMemo(
     () => !editingSol() && isAccountBlocked(),
   );
@@ -80,14 +115,14 @@ export default function ClienteSolicitudesView(props: Props) {
   );
 
   const selectedRoute = createMemo(
-    () => props.rutas.find((r) => r.id === rutaId()) ?? null,
+    () => rutas().find((r) => r.id_ruta === rutaId()) ?? null,
   );
 
   const estimatedPpi = createMemo(() => {
     const r = selectedRoute();
     if (!r) return 0;
     return Math.round(
-      Math.max(450, r.tarifaBaseUsd * (modalidad() === "FCL" ? 1 : 0.65)),
+      Math.max(450, r.tarifa_base_usd * (modalidad() === "FCL" ? 1 : 0.65)),
     );
   });
 
@@ -116,7 +151,7 @@ export default function ClienteSolicitudesView(props: Props) {
     return solicitudes().filter((s) => {
       if (flt !== "Todas" && s.estado !== flt) return false;
       if (!q) return true;
-      return `${s.codigo} ${s.rutaCodigo} ${s.estado} ${s.modalidad}`
+      return `${s.codigo} ${s.ruta_codigo ?? ""} ${s.estado} ${s.modalidad}`
         .toLowerCase()
         .includes(q);
     });
@@ -124,7 +159,7 @@ export default function ClienteSolicitudesView(props: Props) {
 
   const resetDrawer = () => {
     setEditingSol(null);
-    setRutaId(props.rutas[0]?.id ?? null);
+    setRutaId(rutas()[0]?.id_ruta ?? null);
     setTipoOp("Importacion");
     setModalidad("FCL");
     setPesoKg("15000");
@@ -138,14 +173,14 @@ export default function ClienteSolicitudesView(props: Props) {
     resetDrawer();
   };
 
-  const openEdit = (sol: ClienteSolicitudResumen) => {
+  const openEdit = (sol: ClienteSolicitud) => {
     setEditingSol(sol);
-    setRutaId(sol.rutaId);
-    setTipoOp(sol.tipoOperacion);
+    setRutaId(sol.id_ruta);
+    setTipoOp(sol.tipo_operacion);
     setModalidad(sol.modalidad);
-    setPesoKg(String(sol.pesoKg));
-    setBultos(String(sol.bultos));
-    setNotas(sol.notasAcuerdo);
+    setPesoKg(String(sol.peso_kg));
+    setBultos(String(sol.cantidad_bultos));
+    setNotas(sol.notas_acuerdo ?? "");
     setFormError(null);
   };
 
@@ -154,7 +189,7 @@ export default function ClienteSolicitudesView(props: Props) {
     setFormError(null);
     if (isCreateBlocked()) {
       setFormError(
-        `No puedes registrar nuevas solicitudes porque tu cuenta comercial se encuentra en estado ${props.perfil.estado}.`,
+        `No puedes registrar nuevas solicitudes porque tu cuenta comercial se encuentra en estado ${perfil()?.estado ?? "restringido"}.`,
       );
       return;
     }
@@ -166,36 +201,33 @@ export default function ClienteSolicitudesView(props: Props) {
     setSaving(true);
     try {
       const edit = editingSol();
-      const cid = user().clienteId ?? props.perfil.id;
       if (edit) {
-        const updated = await dataMiddleware.cliente.editarSolicitud(
-          edit.id,
+        const updated = await api.cliente.actualizarSolicitud(
+          edit.id_solicitud,
           {
             id_ruta: rid,
             tipo_operacion: tipoOp(),
             modalidad: modalidad(),
             peso_kg: Number(pesoKg()),
             cantidad_bultos: Number(bultos()),
-            notas_acuerdo: notas(),
+            notas_acuerdo: notas().trim() || null,
           },
-          cid,
         );
         setSolicitudes((prev) =>
-          prev.map((s) => (s.id === updated.id ? updated : s)),
+          prev.map((s) =>
+            s.id_solicitud === updated.id_solicitud ? updated : s,
+          ),
         );
         notify(`Solicitud ${updated.codigo} actualizada.`, "primary");
       } else {
-        const created = await dataMiddleware.cliente.crearSolicitud(
-          {
-            id_ruta: rid,
-            tipo_operacion: tipoOp(),
-            modalidad: modalidad(),
-            peso_kg: Number(pesoKg()),
-            cantidad_bultos: Number(bultos()),
-            notas_acuerdo: notas(),
-          },
-          cid,
-        );
+        const created = await api.cliente.crearSolicitud({
+          id_ruta: rid,
+          tipo_operacion: tipoOp(),
+          modalidad: modalidad(),
+          peso_kg: Number(pesoKg()),
+          cantidad_bultos: Number(bultos()),
+          notas_acuerdo: notas().trim() || null,
+        });
         setSolicitudes((prev) => [created, ...prev]);
         notify(
           `Solicitud ${created.codigo} enviada. Un asesor te contactará pronto.`,
@@ -206,7 +238,7 @@ export default function ClienteSolicitudesView(props: Props) {
       closeDrawer();
     } catch (err) {
       setFormError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo guardar la solicitud.",
       );
@@ -221,14 +253,15 @@ export default function ClienteSolicitudesView(props: Props) {
     setDeleteError(null);
     setDeleting(true);
     try {
-      const cid = user().clienteId ?? props.perfil.id;
-      await dataMiddleware.cliente.eliminarSolicitud(target.id, cid);
-      setSolicitudes((prev) => prev.filter((s) => s.id !== target.id));
+      await api.cliente.eliminarSolicitud(target.id_solicitud);
+      setSolicitudes((prev) =>
+        prev.filter((s) => s.id_solicitud !== target.id_solicitud),
+      );
       setDeleteTarget(null);
       notify(`Solicitud ${target.codigo} cancelada.`, "primary");
     } catch (err) {
       const msg =
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo cancelar la solicitud.";
       setDeleteError(msg);
@@ -240,14 +273,20 @@ export default function ClienteSolicitudesView(props: Props) {
 
   return (
     <div class="lc-stack">
+      <Show when={loadError()}>
+        {(msg) => <AlertBanner tone="error" message={msg()} />}
+      </Show>
+
       {/* Aviso y bloqueo comercial */}
-      <Show when={isAccountBlocked()}>
-        <AlertBanner
-          tone="error"
-          icon="block"
-          title={`Cuenta comercial en estado ${props.perfil.estado}`}
-          message={`No puedes registrar ni enviar nuevas solicitudes de servicio mientras tu cuenta esté en estado ${props.perfil.estado}. Contacta a tu asesor comercial de LogiCorp para regularizarla.`}
-        />
+      <Show when={isAccountBlocked() && perfil()}>
+        {(p) => (
+          <AlertBanner
+            tone="error"
+            icon="block"
+            title={`Cuenta comercial en estado ${p().estado}`}
+            message={`No puedes registrar ni enviar nuevas solicitudes de servicio mientras tu cuenta esté en estado ${p().estado}. Contacta a tu asesor comercial de LogiCorp para regularizarla.`}
+          />
+        )}
       </Show>
 
       {/* Barra de filtros + búsqueda */}
@@ -264,117 +303,127 @@ export default function ClienteSolicitudesView(props: Props) {
       {/* Tabla de solicitudes */}
       <article class="no-elevate border small-round no-padding surface-container-lowest">
         <Show
-          when={filtered().length > 0}
+          when={!loading()}
           fallback={
-            <EmptyState
-              icon="request_quote"
-              title="No hay solicitudes con ese filtro"
-              description={
-                isAccountBlocked()
-                  ? `Tu cuenta se encuentra en estado ${props.perfil.estado}, por lo que no puedes crear nuevas solicitudes hasta regularizarla.`
-                  : "Usa el botón Nueva solicitud para cotizar tu próximo transporte internacional."
-              }
-            />
+            <div class="padding center-align small-text">
+              Cargando solicitudes...
+            </div>
           }
         >
-          <table class="lc-table">
-            <thead>
-              <tr>
-                <th style={{ width: "16%" }}>Solicitud</th>
-                <th style={{ width: "26%" }}>Corredor y carga</th>
-                <th style={{ width: "16%" }}>Tarifa ref. (USD)</th>
-                <th style={{ width: "16%" }}>Estado</th>
-                <th style={{ width: "26%", "text-align": "right" }}>
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <For each={filtered()}>
-                {(sol) => {
-                  const statusMeta = SOLICITUD_STATUS_META[sol.estado];
-                  return (
-                    <tr>
-                      <td>
-                        <div class="bold">{sol.codigo}</div>
-                        <div class="small-text" style={{ opacity: "0.72" }}>
-                          {sol.tipoOperacion === "Importacion"
-                            ? "Importación"
-                            : "Exportación"}{" "}
-                          · {sol.modalidad}
-                        </div>
-                      </td>
-                      <td>
-                        <div class="bold small-text">{sol.rutaCodigo}</div>
-                        <div class="small-text" style={{ opacity: "0.75" }}>
-                          {formatKg(sol.pesoKg, true)} kg · {sol.bultos} bultos
-                        </div>
-                      </td>
-                      <td class="bold primary-text">
-                        {sol.ppiUsd !== null
-                          ? formatUsd(sol.ppiUsd)
-                          : "Por cotizar"}
-                      </td>
-                      <td>
-                        <StatusChip
-                          label={statusMeta.label}
-                          toneClass={statusMeta.toneClass}
-                          size="sm"
-                        />
-                        <Show when={sol.motivoRechazo}>
-                          <div
-                            class="small-text error-text"
-                            style={{ "margin-block-start": "0.2rem" }}
-                          >
-                            {sol.motivoRechazo}
+          <Show
+            when={filtered().length > 0}
+            fallback={
+              <EmptyState
+                icon="request_quote"
+                title="No hay solicitudes con ese filtro"
+                description={
+                  isAccountBlocked()
+                    ? `Tu cuenta se encuentra en estado ${perfil()?.estado ?? ""}, por lo que no puedes crear nuevas solicitudes hasta regularizarla.`
+                    : "Usa el botón Nueva solicitud para cotizar tu próximo transporte internacional."
+                }
+              />
+            }
+          >
+            <table class="lc-table">
+              <thead>
+                <tr>
+                  <th style={{ width: "16%" }}>Solicitud</th>
+                  <th style={{ width: "26%" }}>Corredor y carga</th>
+                  <th style={{ width: "16%" }}>Tarifa ref. (USD)</th>
+                  <th style={{ width: "16%" }}>Estado</th>
+                  <th style={{ width: "26%", "text-align": "right" }}>
+                    Acciones
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={filtered()}>
+                  {(sol) => {
+                    const statusMeta = SOLICITUD_STATUS_META[sol.estado];
+                    return (
+                      <tr>
+                        <td>
+                          <div class="bold">{sol.codigo}</div>
+                          <div class="small-text" style={{ opacity: "0.72" }}>
+                            {sol.tipo_operacion === "Importacion"
+                              ? "Importación"
+                              : "Exportación"}{" "}
+                            · {sol.modalidad}
                           </div>
-                        </Show>
-                      </td>
-                      <td style={{ "text-align": "right" }}>
-                        <div
-                          class="row small-space"
-                          style={{ "justify-content": "flex-end" }}
-                        >
-                          <Show when={sol.estado === "Abierta"}>
-                            <button
-                              type="button"
-                              class="border small small-round no-margin"
-                              onClick={() => openEdit(sol)}
+                        </td>
+                        <td>
+                          <div class="bold small-text">
+                            {sol.ruta_codigo ?? `Ruta #${sol.id_ruta}`}
+                          </div>
+                          <div class="small-text" style={{ opacity: "0.75" }}>
+                            {formatKg(sol.peso_kg, true)} kg ·{" "}
+                            {sol.cantidad_bultos} bultos
+                          </div>
+                        </td>
+                        <td class="bold primary-text">
+                          {sol.ppi_usd !== null
+                            ? formatUsd(sol.ppi_usd)
+                            : "Por cotizar"}
+                        </td>
+                        <td>
+                          <StatusChip
+                            label={statusMeta.label}
+                            toneClass={statusMeta.toneClass}
+                            size="sm"
+                          />
+                          <Show when={sol.motivo_rechazo}>
+                            <div
+                              class="small-text error-text"
+                              style={{ "margin-block-start": "0.2rem" }}
                             >
-                              <i>edit</i>
-                              <span>Editar</span>
-                            </button>
-                            <button
-                              type="button"
-                              class="border error-border error-text small small-round no-margin"
-                              onClick={() => {
-                                setDeleteError(null);
-                                setDeleteTarget(sol);
-                              }}
-                            >
-                              <i>delete</i>
-                              <span>Cancelar</span>
-                            </button>
+                              {sol.motivo_rechazo}
+                            </div>
                           </Show>
-                          <Show when={sol.envioId}>
-                            {(eid) => (
+                        </td>
+                        <td style={{ "text-align": "right" }}>
+                          <div
+                            class="row small-space"
+                            style={{ "justify-content": "flex-end" }}
+                          >
+                            <Show when={sol.estado === "Abierta"}>
+                              <button
+                                type="button"
+                                class="border small small-round no-margin"
+                                onClick={() => openEdit(sol)}
+                              >
+                                <i>edit</i>
+                                <span>Editar</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="border error-border error-text small small-round no-margin"
+                                onClick={() => {
+                                  setDeleteError(null);
+                                  setDeleteTarget(sol);
+                                }}
+                              >
+                                <i>delete</i>
+                                <span>Cancelar</span>
+                              </button>
+                            </Show>
+                            <Show when={sol.estado === "Consolidada"}>
                               <a
-                                href={`/cliente/envios/${eid()}`}
+                                href="/cliente/envios"
                                 class="button primary small small-round no-margin"
                               >
                                 <i>local_shipping</i>
-                                <span>Ver envío</span>
+                                <span>Ver envíos</span>
                               </a>
-                            )}
-                          </Show>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                }}
-              </For>
-            </tbody>
-          </table>
+                            </Show>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }}
+                </For>
+              </tbody>
+            </table>
+          </Show>
         </Show>
       </article>
 
@@ -387,7 +436,11 @@ export default function ClienteSolicitudesView(props: Props) {
             ? `Editar solicitud ${editingSol()!.codigo}`
             : "Nueva solicitud de servicio"
         }
-        subtitle={`Un asesor comercial se contactará a ${props.perfil.telefono} para confirmar el acuerdo`}
+        subtitle={
+          perfil()?.telefono
+            ? `Un asesor comercial se contactará a ${perfil()!.telefono} para confirmar el acuerdo`
+            : "Un asesor comercial se contactará contigo para confirmar el acuerdo"
+        }
         width="42rem"
         footer={
           <>
@@ -422,13 +475,15 @@ export default function ClienteSolicitudesView(props: Props) {
           class="lc-form-stack"
           onSubmit={(e) => void handleSave(e)}
         >
-          <Show when={isCreateBlocked()}>
-            <AlertBanner
-              tone="error"
-              icon="block"
-              title={`Creación bloqueada · Cuenta ${props.perfil.estado}`}
-              message={`No es posible registrar nuevas solicitudes mientras tu cuenta esté en estado ${props.perfil.estado}. Contacta a LogiCorp para reactivarla.`}
-            />
+          <Show when={isCreateBlocked() && perfil()}>
+            {(p) => (
+              <AlertBanner
+                tone="error"
+                icon="block"
+                title={`Creación bloqueada · Cuenta ${p().estado}`}
+                message={`No es posible registrar nuevas solicitudes mientras tu cuenta esté en estado ${p().estado}. Contacta a LogiCorp para reactivarla.`}
+              />
+            )}
           </Show>
 
           <Show when={formError()}>
@@ -443,9 +498,9 @@ export default function ClienteSolicitudesView(props: Props) {
             }}
           >
             <RouteSelector
-              rutas={props.rutas}
+              rutas={rutas()}
               selectedRutaId={rutaId()}
-              onSelect={(r) => setRutaId(r?.id ?? null)}
+              onSelect={(r) => setRutaId(r?.id_ruta ?? null)}
             />
           </div>
 
@@ -478,7 +533,7 @@ export default function ClienteSolicitudesView(props: Props) {
                   value={modalidad()}
                   disabled={isCreateBlocked()}
                   onChange={(e) =>
-                    setModalidad(e.currentTarget.value as Modality)
+                    setModalidad(e.currentTarget.value as ModalidadCarga)
                   }
                 >
                   <option value="FCL">Camión completo (FCL)</option>

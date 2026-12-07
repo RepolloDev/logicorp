@@ -1,11 +1,8 @@
 ---
 import ClienteEnviosView from "@components/cliente/ClienteEnviosView";
-import { dataMiddleware } from "@data/index";
 import ClienteLayout from "@layouts/ClienteLayout.astro";
-
-const envios = await dataMiddleware.cliente.envios();
 ---
 
 <ClienteLayout title="Mis envíos" pageTitle="Mis Envíos">
-  <ClienteEnviosView client:load initialEnvios={envios} />
+  <ClienteEnviosView client:load />
 </ClienteLayout>

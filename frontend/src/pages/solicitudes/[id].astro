@@ -1,39 +1,19 @@
 ---
-import RevisarSolicitudView from "@components/islands/RevisarSolicitudView";
-import NotFoundCard from "@components/ui/NotFoundCard.astro";
-import { dataMiddleware } from "@data/index";
+import RevisarSolicitudView from "@components/solicitudes/RevisarSolicitudView";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
 
 const rawId = Astro.params.id ?? "";
 
-const [solicitud, clientes, rutas] = await Promise.all([
-  dataMiddleware.solicitudes.getById(rawId),
-  dataMiddleware.catalogos.clientes(),
-  dataMiddleware.rutas.list(),
-]);
-
-if (!solicitud) {
-  Astro.response.status = 404;
-}
-
-const cliente = solicitud
-  ? (clientes.find((c) => c.id === solicitud.clienteId) ?? null)
-  : null;
-
-const pageTitle = solicitud
-  ? `Revisar solicitud ${solicitud.codigo}`
-  : "Solicitud no encontrada";
-
 const breadcrumbs = [
   { label: "Inicio", href: "/tablero" },
   { label: "Solicitudes", href: "/solicitudes" },
-  { label: solicitud ? solicitud.codigo : "No encontrada" },
+  { label: rawId ? `Solicitud #${rawId}` : "Detalle" },
 ];
 ---
 
 <SidebarLayout
-  title={solicitud ? solicitud.codigo : "Solicitud no encontrada"}
-  pageTitle={pageTitle}
+  title={rawId ? `Solicitud #${rawId}` : "Revisar solicitud"}
+  pageTitle="Revisar solicitud comercial"
   breadcrumbs={breadcrumbs}
 >
   <a
@@ -45,22 +25,5 @@ const breadcrumbs = [
     <span>Volver a solicitudes</span>
   </a>
 
-  {
-    solicitud ? (
-      <RevisarSolicitudView
-        client:load
-        initialSolicitud={solicitud}
-        cliente={cliente}
-        rutas={rutas}
-      />
-    ) : (
-      <NotFoundCard
-        icon="search_off"
-        title="No encontramos la solicitud solicitada"
-        description="Verifica el código o regresa al listado de solicitudes comerciales."
-        backHref="/solicitudes"
-        backLabel="Ir a solicitudes"
-      />
-    )
-  }
+  <RevisarSolicitudView client:load solicitudId={rawId} />
 </SidebarLayout>

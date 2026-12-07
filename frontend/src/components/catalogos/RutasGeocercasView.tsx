@@ -1,25 +1,35 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
 import GeocercaFormEditor from "@components/catalogos/GeocercaFormEditor";
 import RutaCorredorEditor from "@components/catalogos/RutaCorredorEditor";
+import AlertBanner from "@components/ui/AlertBanner";
 import EmptyState from "@components/ui/EmptyState";
 import KpiStrip, { type KpiItem } from "@components/ui/KpiStrip";
 import RightDrawer from "@components/ui/RightDrawer";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type {
-  Geocerca,
-  GuardarGeocercaPayload,
-  GuardarRutaPayload,
-  Ruta,
-  TipoZonaGeocerca,
-} from "@data/types";
+import {
+  ApiError,
+  api,
+  type Geocerca,
+  type GeocercaPayload,
+  type Ruta,
+  type RutaPayload,
+  type TipoZonaGeocerca,
+} from "@api/index";
 import { formatUsd } from "@lib/format";
 import { TIPO_ZONA_META } from "@lib/status";
 import { catalogDrawerStore, notify, useState } from "@stores/index";
 
 interface Props {
-  initialRutas: Ruta[];
-  initialGeocercas: Geocerca[];
+  initialRutas?: Ruta[];
+  initialGeocercas?: Geocerca[];
 }
 
 type ActiveTab = "rutas" | "geocercas";
@@ -33,14 +43,42 @@ const TIPO_ZONA_OPTIONS: TipoZonaGeocerca[] = [
 export default function RutasGeocercasView(props: Props) {
   const activeDrawer = useState(catalogDrawerStore);
   const [tab, setTab] = createSignal<ActiveTab>("rutas");
-  const [rutas, setRutas] = createSignal<Ruta[]>(() => props.initialRutas);
+  const [rutas, setRutas] = createSignal<Ruta[]>(() => props.initialRutas ?? []);
   const [geocercas, setGeocercas] = createSignal<Geocerca[]>(
-    () => props.initialGeocercas,
+    () => props.initialGeocercas ?? [],
   );
+  const [loading, setLoading] = createSignal(
+    () =>
+      (props.initialRutas?.length ?? 0) === 0 &&
+      (props.initialGeocercas?.length ?? 0) === 0,
+  );
+  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [query, setQuery] = createSignal("");
   const [tipoGeoFilter, setTipoGeoFilter] = createSignal<
     "Todas" | TipoZonaGeocerca
   >("Todas");
+
+  onSettled(() => {
+    void (async () => {
+      setLoadError(null);
+      try {
+        const [nextRutas, nextGeocercas] = await Promise.all([
+          api.catalogos.rutas.listar(),
+          api.catalogos.geocercas.listar(),
+        ]);
+        setRutas(nextRutas);
+        setGeocercas(nextGeocercas);
+      } catch (err) {
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "No se pudieron cargar las rutas y geocercas.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
+  });
 
   const [rutaError, setRutaError] = createSignal<string | null>(null);
   const [rutaSaving, setRutaSaving] = createSignal(false);
@@ -61,7 +99,7 @@ export default function RutasGeocercasView(props: Props) {
     {
       label: "Puertos y fronteras",
       value: geocercas().filter(
-        (g) => g.tipo === "Puerto" || g.tipo === "Frontera",
+        (g) => g.tipo_zona === "Puerto" || g.tipo_zona === "Frontera",
       ).length,
     },
   ]);
@@ -80,9 +118,9 @@ export default function RutasGeocercasView(props: Props) {
     const q = query().trim().toLowerCase();
     const tf = tipoGeoFilter();
     return geocercas().filter((g) => {
-      if (tf !== "Todas" && g.tipo !== tf) return false;
+      if (tf !== "Todas" && g.tipo_zona !== tf) return false;
       if (!q) return true;
-      return `${g.codigo} ${g.nombre} ${g.ciudadPais} ${g.tipo}`
+      return `${g.codigo} ${g.nombre_zona} ${g.ciudad_pais} ${g.tipo_zona}`
         .toLowerCase()
         .includes(q);
     });
@@ -98,18 +136,18 @@ export default function RutasGeocercasView(props: Props) {
     setGeoError(null);
   };
 
-  const handleCreateRuta = async (payload: GuardarRutaPayload) => {
+  const handleCreateRuta = async (payload: RutaPayload) => {
     setRutaError(null);
     setRutaSaving(true);
     try {
-      const created = await dataMiddleware.catalogos.crearRuta(payload);
+      const created = await api.catalogos.rutas.crear(payload);
       setRutas((prev) => [created, ...prev]);
       closeRutaDrawer();
       setTab("rutas");
       notify(`Corredor ${created.codigo} creado.`, "primary");
     } catch (err) {
       setRutaError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo crear la ruta.",
       );
@@ -118,18 +156,18 @@ export default function RutasGeocercasView(props: Props) {
     }
   };
 
-  const handleCreateGeo = async (payload: GuardarGeocercaPayload) => {
+  const handleCreateGeo = async (payload: GeocercaPayload) => {
     setGeoError(null);
     setGeoSaving(true);
     try {
-      const created = await dataMiddleware.catalogos.crearGeocerca(payload);
+      const created = await api.catalogos.geocercas.crear(payload);
       setGeocercas((prev) => [created, ...prev]);
       closeGeoDrawer();
       setTab("geocercas");
       notify(`Geocerca ${created.codigo} creada.`, "primary");
     } catch (err) {
       setGeoError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo crear la geocerca.",
       );
@@ -140,6 +178,10 @@ export default function RutasGeocercasView(props: Props) {
 
   return (
     <div class="lc-stack">
+      <Show when={loadError()}>
+        {(err) => <AlertBanner tone="error" message={err()} />}
+      </Show>
+
       <KpiStrip columns={3} items={kpiItems()} />
 
       {/* Pestañas + buscador */}
@@ -203,12 +245,20 @@ export default function RutasGeocercasView(props: Props) {
         <Match when={tab() === "rutas"}>
           <article class="no-elevate border small-round no-padding surface-container-lowest">
             <Show
-              when={filteredRutas().length > 0}
+              when={!loading() && filteredRutas().length > 0}
               fallback={
                 <EmptyState
                   icon="route"
-                  title="No hay rutas registradas con ese filtro"
-                  description="Ajusta la búsqueda o registra un nuevo corredor internacional."
+                  title={
+                    loading()
+                      ? "Cargando rutas..."
+                      : "No hay rutas registradas con ese filtro"
+                  }
+                  description={
+                    loading()
+                      ? "Obteniendo corredores internacionales desde el servidor."
+                      : "Ajusta la búsqueda o registra un nuevo corredor internacional."
+                  }
                 />
               }
             >
@@ -238,20 +288,20 @@ export default function RutasGeocercasView(props: Props) {
                             {ruta.origen} → {ruta.destino}
                           </div>
                         </td>
-                        <td>{Math.round(ruta.distanciaKm)} km</td>
+                        <td>{Math.round(ruta.distancia_km)} km</td>
                         <td class="bold primary-text">
-                          {formatUsd(ruta.tarifaBaseUsd)}
+                          {formatUsd(ruta.tarifa_base_usd)}
                         </td>
                         <td>
                           <StatusChip
                             size="sm"
-                            label={`${ruta.nodosCodigos.length} nodos`}
+                            label={`${ruta.nodos_codigos.length} nodos`}
                             toneClass="surface-container-highest"
                           />
                         </td>
                         <td style={{ "text-align": "right" }}>
                           <a
-                            href={`/catalogos/rutas/${ruta.id}`}
+                            href={`/catalogos/rutas/${ruta.id_ruta}`}
                             class="button border small small-round"
                             style={{ margin: "0" }}
                           >
@@ -297,12 +347,20 @@ export default function RutasGeocercasView(props: Props) {
 
           <article class="no-elevate border small-round no-padding surface-container-lowest">
             <Show
-              when={filteredGeocercas().length > 0}
+              when={!loading() && filteredGeocercas().length > 0}
               fallback={
                 <EmptyState
                   icon="radar"
-                  title="No hay geocercas con ese criterio"
-                  description="Cambia el filtro de zona o registra una nueva geocerca."
+                  title={
+                    loading()
+                      ? "Cargando geocercas..."
+                      : "No hay geocercas con ese criterio"
+                  }
+                  description={
+                    loading()
+                      ? "Obteniendo zonas geográficas desde el servidor."
+                      : "Cambia el filtro de zona o registra una nueva geocerca."
+                  }
                 />
               }
             >
@@ -325,21 +383,22 @@ export default function RutasGeocercasView(props: Props) {
                       <tr>
                         <td class="bold">{geo.codigo}</td>
                         <td>
-                          <div class="bold">{geo.nombre}</div>
+                          <div class="bold">{geo.nombre_zona}</div>
                           <div class="small-text" style={{ opacity: "0.72" }}>
-                            {geo.ciudadPais}
+                            {geo.ciudad_pais}
                           </div>
                         </td>
                         <td>
-                          <StatusChip {...TIPO_ZONA_META[geo.tipo]} />
+                          <StatusChip {...TIPO_ZONA_META[geo.tipo_zona]} />
                         </td>
                         <td class="small-text">
-                          {geo.lat.toFixed(4)}, {geo.lng.toFixed(4)}
+                          {geo.latitud_centro.toFixed(4)},{" "}
+                          {geo.longitud_centro.toFixed(4)}
                         </td>
-                        <td>{geo.radioMetros.toLocaleString("en-US")} m</td>
+                        <td>{geo.radio_metros.toLocaleString("en-US")} m</td>
                         <td style={{ "text-align": "right" }}>
                           <a
-                            href={`/catalogos/geocercas/${geo.id}`}
+                            href={`/catalogos/geocercas/${geo.id_geocerca}`}
                             class="button border small small-round"
                             style={{ margin: "0" }}
                           >

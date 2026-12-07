@@ -3,9 +3,9 @@ import LogisticsLiveMap from "@components/map/LogisticsLiveMap";
 import AlertBanner from "@components/ui/AlertBanner";
 import type {
   Geocerca,
-  GuardarGeocercaPayload,
+  GeocercaPayload,
   TipoZonaGeocerca,
-} from "@data/types";
+} from "@api/index";
 import type { LogisticsMapHandle } from "@lib/map/index";
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
   mapId: string;
   defaultShowMap?: boolean;
   mapHeight?: string;
-  onSubmit: (payload: GuardarGeocercaPayload) => void | Promise<void>;
+  onSubmit: (payload: GeocercaPayload) => void | Promise<void>;
   /** Slot opcional para botón de guardar (usado en vista de detalle; el drawer usa su propio footer) */
   submitLabel?: string;
   saving?: boolean;
@@ -31,25 +31,31 @@ const TIPO_ZONA_OPTIONS: TipoZonaGeocerca[] = [
 
 export default function GeocercaFormEditor(props: Props) {
   const [codigo, setCodigo] = createSignal(() => props.initial?.codigo ?? "");
-  const [nombre, setNombre] = createSignal(() => props.initial?.nombre ?? "");
+  const [nombre, setNombre] = createSignal(
+    () => props.initial?.nombre_zona ?? "",
+  );
   const [tipo, setTipo] = createSignal<TipoZonaGeocerca>(
-    () => props.initial?.tipo ?? "Control",
+    () => props.initial?.tipo_zona ?? "Control",
   );
   const [ciudadPais, setCiudadPais] = createSignal(
-    () => props.initial?.ciudadPais ?? "",
+    () => props.initial?.ciudad_pais ?? "",
   );
   const [categoriaDoc, setCategoriaDoc] = createSignal(
-    () => props.initial?.categoriaDoc ?? "",
+    () => props.initial?.categoria_operativa ?? "",
   );
   const [lat, setLat] = createSignal(() =>
-    props.initial?.lat !== undefined ? String(props.initial.lat) : "-17.9514",
+    props.initial?.latitud_centro !== undefined
+      ? String(props.initial.latitud_centro)
+      : "-17.9514",
   );
   const [lng, setLng] = createSignal(() =>
-    props.initial?.lng !== undefined ? String(props.initial.lng) : "-67.0819",
+    props.initial?.longitud_centro !== undefined
+      ? String(props.initial.longitud_centro)
+      : "-67.0819",
   );
   const [radioMetros, setRadioMetros] = createSignal(() =>
-    props.initial?.radioMetros !== undefined
-      ? String(props.initial.radioMetros)
+    props.initial?.radio_metros !== undefined
+      ? String(props.initial.radio_metros)
       : "1500",
   );
   const [showLiveMap, setShowLiveMap] = createSignal(
@@ -74,15 +80,15 @@ export default function GeocercaFormEditor(props: Props) {
   });
 
   const previewGeo = createMemo<Geocerca>(() => ({
-    id: props.initial?.id ?? 0,
+    id_geocerca: props.initial?.id_geocerca ?? 0,
     codigo: codigo().trim().toUpperCase() || "NUEVA-GEO",
-    nombre: nombre().trim() || "Punto GPS seleccionado",
-    tipo: tipo(),
-    ciudadPais: ciudadPais().trim() || "Coordenada GPS",
-    categoriaDoc: categoriaDoc().trim(),
-    lat: parsedLat(),
-    lng: parsedLng(),
-    radioMetros: parsedRadio(),
+    nombre_zona: nombre().trim() || "Punto GPS seleccionado",
+    tipo_zona: tipo(),
+    ciudad_pais: ciudadPais().trim() || "Coordenada GPS",
+    categoria_operativa: categoriaDoc().trim() || null,
+    latitud_centro: parsedLat(),
+    longitud_centro: parsedLng(),
+    radio_metros: parsedRadio(),
   }));
 
   const handleFocusGpsPoint = () => {
@@ -97,12 +103,12 @@ export default function GeocercaFormEditor(props: Props) {
     event.preventDefault();
     void props.onSubmit({
       codigo: codigo(),
-      nombre: nombre(),
-      tipo: tipo(),
+      nombre_zona: nombre(),
+      tipo_zona: tipo(),
       ciudad_pais: ciudadPais(),
-      categoria_doc: categoriaDoc(),
-      lat: parsedLat(),
-      lng: parsedLng(),
+      categoria_operativa: categoriaDoc().trim() || null,
+      latitud_centro: parsedLat(),
+      longitud_centro: parsedLng(),
       radio_metros: parsedRadio(),
     });
   };

@@ -1,30 +1,56 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import AlertBanner from "@components/ui/AlertBanner";
 import EmptyState from "@components/ui/EmptyState";
 import FilterToolbar, { type FilterOption } from "@components/ui/FilterToolbar";
 import KpiStrip, { type KpiItem } from "@components/ui/KpiStrip";
 import RightDrawer from "@components/ui/RightDrawer";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type { ClienteResumen, ClientStatus } from "@data/types";
+import {
+  ApiError,
+  api,
+  type Cliente,
+  type EstadoCliente,
+} from "@api/index";
 import { CLIENT_STATUS_META } from "@lib/status";
 import { catalogDrawerStore, notify, useState } from "@stores/index";
 
 interface Props {
-  initialClientes: ClienteResumen[];
+  initialClientes?: Cliente[];
 }
 
-type StatusFilter = "Todos" | ClientStatus;
+type StatusFilter = "Todos" | EstadoCliente;
 
 const STATUS_FILTERS: StatusFilter[] = ["Todos", "Activo", "Pausado", "Baja"];
 
 export default function ClientesView(props: Props) {
   const activeDrawer = useState(catalogDrawerStore);
-  const [clientes, setClientes] = createSignal<ClienteResumen[]>(
-    () => props.initialClientes,
+  const [clientes, setClientes] = createSignal<Cliente[]>(
+    () => props.initialClientes ?? [],
   );
+  const [loading, setLoading] = createSignal(
+    () => (props.initialClientes?.length ?? 0) === 0,
+  );
+  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [statusFilter, setStatusFilter] = createSignal<StatusFilter>("Todos");
   const [query, setQuery] = createSignal("");
+
+  onSettled(() => {
+    void (async () => {
+      setLoadError(null);
+      try {
+        const data = await api.catalogos.clientes.listar();
+        setClientes(data);
+      } catch (err) {
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "No se pudieron cargar los clientes.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
+  });
 
   // Campos del drawer de creación
   const [razonSocial, setRazonSocial] = createSignal("");
@@ -77,7 +103,7 @@ export default function ClientesView(props: Props) {
     return clientes().filter((c) => {
       if (st !== "Todos" && c.estado !== st) return false;
       if (!q) return true;
-      return `${c.razonSocial} ${c.nitRut} ${c.telefono} ${c.correoContacto} ${c.direccion}`
+      return `${c.razon_social} ${c.nit_rut} ${c.telefono ?? ""} ${c.correo_contacto ?? ""} ${c.direccion ?? ""}`
         .toLowerCase()
         .includes(q);
     });
@@ -102,7 +128,7 @@ export default function ClientesView(props: Props) {
     setFormError(null);
     setSaving(true);
     try {
-      const created = await dataMiddleware.catalogos.crearCliente({
+      const created = await api.catalogos.clientes.crear({
         razon_social: razonSocial(),
         nit_rut: nitRut(),
         telefono: telefono(),
@@ -111,10 +137,10 @@ export default function ClientesView(props: Props) {
       });
       setClientes((prev) => [created, ...prev]);
       closeDrawer();
-      notify(`Cliente ${created.razonSocial} registrado.`, "primary");
+      notify(`Cliente ${created.razon_social} registrado.`, "primary");
     } catch (err) {
       setFormError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo registrar el cliente.",
       );
@@ -125,6 +151,10 @@ export default function ClientesView(props: Props) {
 
   return (
     <div class="lc-stack">
+      <Show when={loadError()}>
+        {(err) => <AlertBanner tone="error" message={err()} />}
+      </Show>
+
       <KpiStrip columns={3} items={kpiItems()} />
 
       <FilterToolbar<StatusFilter>
@@ -139,12 +169,20 @@ export default function ClientesView(props: Props) {
 
       <article class="no-elevate border small-round no-padding surface-container-lowest">
         <Show
-          when={filtered().length > 0}
+          when={!loading() && filtered().length > 0}
           fallback={
             <EmptyState
               icon="groups"
-              title="No hay clientes que coincidan con el filtro"
-              description="Ajusta la búsqueda o registra un nuevo cliente desde el botón superior."
+              title={
+                loading()
+                  ? "Cargando clientes..."
+                  : "No hay clientes que coincidan con el filtro"
+              }
+              description={
+                loading()
+                  ? "Obteniendo catálogo comercial desde el servidor."
+                  : "Ajusta la búsqueda o registra un nuevo cliente desde el botón superior."
+              }
             />
           }
         >
@@ -163,16 +201,16 @@ export default function ClientesView(props: Props) {
                 {(cli) => (
                   <tr>
                     <td>
-                      <div class="bold">{cli.razonSocial}</div>
+                      <div class="bold">{cli.razon_social}</div>
                       <div class="small-text" style={{ opacity: "0.72" }}>
                         {cli.direccion || "Sin dirección registrada"}
                       </div>
                     </td>
-                    <td class="bold">{cli.nitRut}</td>
+                    <td class="bold">{cli.nit_rut}</td>
                     <td>
                       <div class="small-text">{cli.telefono || "-"}</div>
                       <div class="small-text" style={{ opacity: "0.72" }}>
-                        {cli.correoContacto || "-"}
+                        {cli.correo_contacto || "-"}
                       </div>
                     </td>
                     <td>
@@ -180,7 +218,7 @@ export default function ClientesView(props: Props) {
                     </td>
                     <td style={{ "text-align": "right" }}>
                       <a
-                        href={`/catalogos/clientes/${cli.id}`}
+                        href={`/catalogos/clientes/${cli.id_cliente}`}
                         class="button border small small-round"
                         style={{ margin: "0" }}
                       >

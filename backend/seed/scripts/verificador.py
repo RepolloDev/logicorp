@@ -33,8 +33,10 @@ from logicorp.models import (
     ModuloHito,
     MovimientoAlmacen,
     OrigenHito,
+    PuntoGps,
     RolUsuario,
     Ruta,
+    RutaGeocerca,
     SeveridadAlerta,
     SolicitudServicio,
     TipoAlerta,
@@ -178,9 +180,98 @@ def verificar_consistencia_bd() -> dict[str, int]:
         assert env.estado_previo_pausa in {EstadoEnvio.REGISTRADO, EstadoEnvio.VERIFICADO_ORIGEN}
         assert env.viaje_id is None
 
+    # 8b. Integridad estricta del ciclo de vida Envio <-> Viaje <-> Ruta <-> Aduana <-> Almacén
+    nodos_por_ruta: dict[int, list[Geocerca]] = {}
+    for rg in RutaGeocerca.objects.select_related("geocerca").order_by("ruta_id", "orden"):
+        nodos_por_ruta.setdefault(rg.ruta_id, []).append(rg.geocerca)
+
+    estados_con_viaje_en_ruta = {
+        EstadoEnvio.EN_TRANSITO,
+        EstadoEnvio.EN_ADUANA,
+        EstadoEnvio.RETENIDO_ADUANA,
+    }
+    estados_con_viaje_finalizado = {
+        EstadoEnvio.EN_ALMACEN,
+        EstadoEnvio.CUARENTENA,
+        EstadoEnvio.ENTREGADO_POD,
+    }
+    estados_con_aduana = {
+        EstadoEnvio.EN_ADUANA,
+        EstadoEnvio.RETENIDO_ADUANA,
+        EstadoEnvio.LIBERADO_ADUANA,
+        EstadoEnvio.EN_ALMACEN,
+        EstadoEnvio.CUARENTENA,
+        EstadoEnvio.ENTREGADO_POD,
+    }
+
+    for env in Envio.objects.select_related("viaje", "ruta", "solicitud"):
+        # Dirección de ruta coherente con Importacion / Exportacion
+        nodos = nodos_por_ruta[env.ruta_id]
+        es_import = nodos[0].codigo.startswith("CL-")
+        if env.tipo_operacion == TipoOperacion.IMPORTACION:
+            assert es_import, f"Envío {env.codigo_seguimiento} es Importacion pero ruta {env.ruta.codigo} no inicia en Chile."
+        else:
+            assert not es_import, f"Envío {env.codigo_seguimiento} es Exportacion pero ruta {env.ruta.codigo} no inicia en Bolivia."
+
+        # Relación 1:1 con solicitud consolidada coherente
+        assert env.solicitud is not None, f"Envío {env.codigo_seguimiento} no tiene solicitud comercial vinculada."
+        assert env.solicitud.estado == EstadoSolicitud.CONSOLIDADA, (
+            f"Solicitud {env.solicitud.codigo} vinculada a {env.codigo_seguimiento} no está Consolidada."
+        )
+        assert env.solicitud.cliente_id == env.cliente_id
+        assert env.solicitud.ruta_id == env.ruta_id
+
+        # Todo envío en tránsito, aduana, almacén, cuarentena o POD debe tener viaje coherente
+        if env.estado in estados_con_viaje_en_ruta:
+            assert env.viaje is not None and env.viaje.estado == EstadoViaje.EN_RUTA, (
+                f"Envío {env.codigo_seguimiento} ({env.estado}) debe estar asociado a un viaje En Ruta."
+            )
+        elif env.estado in estados_con_viaje_finalizado:
+            assert env.viaje is not None and env.viaje.estado == EstadoViaje.FINALIZADO, (
+                f"Envío {env.codigo_seguimiento} ({env.estado}) debe estar asociado a un viaje Finalizado."
+            )
+        elif env.estado == EstadoEnvio.LIBERADO_ADUANA:
+            assert env.viaje is not None and env.viaje.estado in {EstadoViaje.EN_RUTA, EstadoViaje.FINALIZADO}, (
+                f"Envío {env.codigo_seguimiento} (LiberadoAduana) debe estar asociado a un viaje En Ruta o Finalizado."
+            )
+        elif env.estado == EstadoEnvio.CANCELADO:
+            assert env.viaje_id is None, f"Envío cancelado {env.codigo_seguimiento} no debe tener viaje."
+
+        # Trámite aduanero coherente con estado y tipo_operacion (DIM vs DEX)
+        tramite = TramiteAduanero.objects.filter(envio=env).first()
+        if env.estado in estados_con_aduana:
+            assert tramite is not None, f"Envío {env.codigo_seguimiento} ({env.estado}) no tiene trámite aduanero."
+            doc_esperado = (
+                TipoDocumentoAduana.DIM
+                if env.tipo_operacion == TipoOperacion.IMPORTACION
+                else TipoDocumentoAduana.DEX
+            )
+            assert tramite.tipo_documento == doc_esperado, (
+                f"Envío {env.codigo_seguimiento} ({env.tipo_operacion}) tiene {tramite.tipo_documento} en lugar de {doc_esperado}."
+            )
+            if env.estado in {EstadoEnvio.LIBERADO_ADUANA, EstadoEnvio.EN_ALMACEN, EstadoEnvio.CUARENTENA, EstadoEnvio.ENTREGADO_POD}:
+                assert tramite.estado == EstadoTramiteAduana.LIBERADO, (
+                    f"Envío {env.codigo_seguimiento} ({env.estado}) requiere trámite Liberado / Levante."
+                )
+
+    # Todo viaje En Ruta o Finalizado tiene al menos 1 envío y al menos 1 punto GPS
+    for vj in Viaje.objects.filter(estado__in=[EstadoViaje.EN_RUTA, EstadoViaje.FINALIZADO]):
+        assert vj.envios.exists(), f"Viaje {vj.codigo} ({vj.estado}) no tiene envíos asignados."
+        assert PuntoGps.objects.filter(viaje=vj).exists(), f"Viaje {vj.codigo} ({vj.estado}) no tiene telemetría GPS."
+
+    # Check-in Destino en bahía del recinto correspondiente al nodo destino de la ruta
+    for mov in MovimientoAlmacen.objects.select_related("envio__ruta", "bahia").filter(
+        tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO
+    ):
+        nodo_destino = nodos_por_ruta[mov.envio.ruta_id][-1]
+        assert mov.bahia is not None and mov.bahia.recinto_cfs == nodo_destino.nombre_zona, (
+            f"Check-in Destino de {mov.envio.codigo_seguimiento} en '{mov.bahia.recinto_cfs}' "
+            f"no coincide con el destino de la ruta '{nodo_destino.nombre_zona}'."
+        )
+
     # 9. Validación de las 9 vistas SQL
     assert VistaRutasDetalle.objects.count() == 10
-    assert VistaConductoresDisponibilidad.objects.count() == 6
+    assert VistaConductoresDisponibilidad.objects.count() == Conductor.objects.count()
     assert VistaViajesResumen.objects.count() == Viaje.objects.count()
     assert VistaFacturasResumen.objects.count() == Factura.objects.count()
     assert VistaEnviosResumen.objects.count() == Envio.objects.count()

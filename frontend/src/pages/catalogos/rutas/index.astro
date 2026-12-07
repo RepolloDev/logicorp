@@ -1,13 +1,7 @@
 ---
 import CatalogCreateButton from "@components/catalogos/CatalogCreateButton";
 import RutasGeocercasView from "@components/catalogos/RutasGeocercasView";
-import { dataMiddleware } from "@data/index";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
-
-const [rutas, geocercas] = await Promise.all([
-  dataMiddleware.rutas.list(),
-  dataMiddleware.rutas.geocercas(),
-]);
 ---
 
 <SidebarLayout
@@ -32,9 +26,5 @@ const [rutas, geocercas] = await Promise.all([
     />
   </div>
 
-  <RutasGeocercasView
-    client:load
-    initialRutas={rutas}
-    initialGeocercas={geocercas}
-  />
+  <RutasGeocercasView client:load />
 </SidebarLayout>

@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
+import type { HitoSeguimiento } from "@api/index";
 import EmptyState from "@components/ui/EmptyState";
 import StatusChip from "@components/ui/StatusChip";
-import type { HitoSeguimiento } from "@data/types";
 import { formatDateTime } from "@lib/format";
 import { MODULO_HITO_META } from "@lib/status";
 
@@ -65,17 +65,17 @@ export default function TimelineList(props: Props) {
                       />
                       <Show when={props.showInternalMeta}>
                         <StatusChip
-                          label={hito.visibleCliente ? "Público" : "Interno"}
+                          label={hito.visible_cliente ? "Público" : "Interno"}
                           toneClass={
-                            hito.visibleCliente
+                            hito.visible_cliente
                               ? "secondary-container"
                               : "surface-container-highest"
                           }
                           size="sm"
                         />
                         <span class="small-text" style={{ opacity: "0.7" }}>
-                          {hito.origen === "Automatico" ? "Automático" : "Manual"} ·{" "}
-                          {hito.autor}
+                          {hito.origen_hito === "Automatico" ? "Automático" : "Manual"} ·{" "}
+                          {hito.usuario_nombre ?? "Sistema"}
                         </span>
                       </Show>
                       <span
@@ -85,7 +85,7 @@ export default function TimelineList(props: Props) {
                           opacity: "0.72",
                         }}
                       >
-                        {formatDateTime(hito.fechaHora)}
+                        {formatDateTime(hito.fecha_hora)}
                       </span>
                     </div>
 

@@ -4,10 +4,10 @@ import AlertBanner from "@components/ui/AlertBanner";
 import StatusChip from "@components/ui/StatusChip";
 import type {
   Geocerca,
-  GuardarRutaPayload,
   Ruta,
+  RutaPayload,
   TipoZonaGeocerca,
-} from "@data/types";
+} from "@api/index";
 import { TIPO_ZONA_META } from "@lib/status";
 
 interface Props {
@@ -20,7 +20,7 @@ interface Props {
   mapHeight?: string;
   submitLabel?: string;
   saving?: boolean;
-  onSubmit: (payload: GuardarRutaPayload) => void | Promise<void>;
+  onSubmit: (payload: RutaPayload) => void | Promise<void>;
 }
 
 const TIPO_FILTERS: Array<"Todas" | TipoZonaGeocerca> = [
@@ -45,12 +45,12 @@ export default function RutaCorredorEditor(props: Props) {
   const [codigo, setCodigo] = createSignal(() => props.initial?.codigo ?? "");
   const [nombre, setNombre] = createSignal(() => props.initial?.nombre ?? "");
   const [tarifaBaseUsd, setTarifaBaseUsd] = createSignal(() =>
-    props.initial?.tarifaBaseUsd !== undefined
-      ? String(props.initial.tarifaBaseUsd)
+    props.initial?.tarifa_base_usd !== undefined
+      ? String(props.initial.tarifa_base_usd)
       : "1850",
   );
   const [nodos, setNodos] = createSignal<string[]>(() =>
-    props.initial?.nodosCodigos ? [...props.initial.nodosCodigos] : [],
+    props.initial?.nodos_codigos ? [...props.initial.nodos_codigos] : [],
   );
 
   // Distancia real OSRM cuando el mapa resuelve la carretera
@@ -89,8 +89,8 @@ export default function RutaCorredorEditor(props: Props) {
     let total = 0;
     for (let i = 0; i < geos.length - 1; i += 1) {
       total += haversineKm(
-        [geos[i].lng, geos[i].lat],
-        [geos[i + 1].lng, geos[i + 1].lat],
+        [geos[i].longitud_centro, geos[i].latitud_centro],
+        [geos[i + 1].longitud_centro, geos[i + 1].latitud_centro],
       );
     }
     return Math.round(total * 1.25);
@@ -118,17 +118,24 @@ export default function RutaCorredorEditor(props: Props) {
     const geos = selectedGeos();
     if (geos.length < 2) return null;
     return {
-      id: props.initial?.id ?? 0,
+      id_ruta: props.initial?.id_ruta ?? 0,
       codigo: codigo().trim().toUpperCase() || "NUEVA-RUTA",
       nombre:
         nombre().trim() ||
-        `${geos[0].nombre} → ${geos[geos.length - 1].nombre}`,
-      origen: geos[0].nombre,
-      destino: geos[geos.length - 1].nombre,
-      distanciaKm: effectiveDistanceKm(),
-      tarifaBaseUsd: Number(tarifaBaseUsd()) || 0,
-      nodosCodigos: nodos(),
-      coordenadas: geos.map((g) => [g.lng, g.lat]),
+        `${geos[0].nombre_zona} → ${geos[geos.length - 1].nombre_zona}`,
+      origen: geos[0].nombre_zona,
+      destino: geos[geos.length - 1].nombre_zona,
+      distancia_km: effectiveDistanceKm(),
+      tarifa_base_usd: Number(tarifaBaseUsd()) || 0,
+      cantidad_nodos: geos.length,
+      nodos_codigos: nodos(),
+      puntos_ruta_json: geos.map((g) => ({
+        codigo: g.codigo,
+        nombre: g.nombre_zona,
+        tipo: g.tipo_zona,
+        lat: g.latitud_centro,
+        lng: g.longitud_centro,
+      })),
     };
   });
 
@@ -136,9 +143,9 @@ export default function RutaCorredorEditor(props: Props) {
     const q = nodeQuery().trim().toLowerCase();
     const tf = nodeTipo();
     return props.geocercas.filter((g) => {
-      if (tf !== "Todas" && g.tipo !== tf) return false;
+      if (tf !== "Todas" && g.tipo_zona !== tf) return false;
       if (!q) return true;
-      return `${g.codigo} ${g.nombre} ${g.ciudadPais} ${g.tipo} ${g.categoriaDoc}`
+      return `${g.codigo} ${g.nombre_zona} ${g.ciudad_pais} ${g.tipo_zona} ${g.categoria_operativa ?? ""}`
         .toLowerCase()
         .includes(q);
     });
@@ -163,13 +170,9 @@ export default function RutaCorredorEditor(props: Props) {
 
   const handleSubmit = (event: SubmitEvent) => {
     event.preventDefault();
-    const ori = origenGeo();
-    const dest = destinoGeo();
     void props.onSubmit({
       codigo: codigo(),
       nombre: nombre(),
-      origen: ori?.nombre ?? "",
-      destino: dest?.nombre ?? "",
       distancia_km: Math.max(1, effectiveDistanceKm()),
       tarifa_base_usd: Number(tarifaBaseUsd()),
       nodos_codigos: nodos(),
@@ -325,7 +328,7 @@ export default function RutaCorredorEditor(props: Props) {
                 Origen (Nodo #1)
               </div>
               <div class="bold small-text primary-text">
-                {origenGeo()?.codigo} · {origenGeo()?.nombre}
+                {origenGeo()?.codigo} · {origenGeo()?.nombre_zona}
               </div>
             </div>
             <div class="border small-round small-padding surface-container-lowest">
@@ -334,7 +337,7 @@ export default function RutaCorredorEditor(props: Props) {
               </div>
               <div class="bold small-text primary-text">
                 {destinoGeo()
-                  ? `${destinoGeo()!.codigo} · ${destinoGeo()!.nombre}`
+                  ? `${destinoGeo()!.codigo} · ${destinoGeo()!.nombre_zona}`
                   : "Selecciona un segundo nodo"}
               </div>
             </div>
@@ -550,7 +553,7 @@ export default function RutaCorredorEditor(props: Props) {
                     }}
                   >
                     <span class="bold small-text">{geo.codigo}</span>
-                    <StatusChip size="sm" {...TIPO_ZONA_META[geo.tipo]} />
+                    <StatusChip size="sm" {...TIPO_ZONA_META[geo.tipo_zona]} />
                     <Show when={isSelected()}>
                       <StatusChip
                         size="sm"
@@ -574,15 +577,15 @@ export default function RutaCorredorEditor(props: Props) {
                       color: "var(--on-surface)",
                     }}
                   >
-                    {geo.nombre}
+                    {geo.nombre_zona}
                   </div>
 
                   <div
                     class="small-text"
                     style={{ opacity: "0.72", "font-size": "0.74rem" }}
                   >
-                    {geo.ciudadPais} · {geo.radioMetros.toLocaleString("en-US")}{" "}
-                    m
+                    {geo.ciudad_pais} ·{" "}
+                    {geo.radio_metros.toLocaleString("en-US")} m
                   </div>
                 </div>
               </div>

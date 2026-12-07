@@ -1,4 +1,4 @@
-import type { Modality } from "@data/types";
+import type { ModalidadCarga } from "@api/index";
 
 const usdFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -56,7 +56,7 @@ export function openDatePicker(input: HTMLInputElement | undefined): void {
 
 export function suggestTariff(
   tarifaBaseUsd: number,
-  modalidad: Modality,
+  modalidad: ModalidadCarga,
   pesoKg: number,
 ): { ppi: number; pi: number } {
   const safeWeight = Number.isFinite(pesoKg) && pesoKg > 0 ? pesoKg : 1000;

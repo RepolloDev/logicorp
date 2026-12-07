@@ -1,21 +1,25 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import AlertBanner from "@components/ui/AlertBanner";
 import EmptyState from "@components/ui/EmptyState";
 import FilterToolbar, { type FilterOption } from "@components/ui/FilterToolbar";
 import KpiStrip, { type KpiItem } from "@components/ui/KpiStrip";
 import RightDrawer from "@components/ui/RightDrawer";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type { CamionResumen, CamionStatus } from "@data/types";
+import {
+  ApiError,
+  api,
+  type Camion,
+  type EstadoCamion,
+} from "@api/index";
 import { formatKg } from "@lib/format";
 import { CAMION_STATUS_META } from "@lib/status";
 import { catalogDrawerStore, notify, useState } from "@stores/index";
 
 interface Props {
-  initialCamiones: CamionResumen[];
+  initialCamiones?: Camion[];
 }
 
-type StatusFilter = "Todos" | CamionStatus;
+type StatusFilter = "Todos" | EstadoCamion;
 const STATUS_FILTERS: StatusFilter[] = [
   "Todos",
   "Disponible",
@@ -25,17 +29,39 @@ const STATUS_FILTERS: StatusFilter[] = [
 
 export default function CamionesView(props: Props) {
   const activeDrawer = useState(catalogDrawerStore);
-  const [camiones, setCamiones] = createSignal<CamionResumen[]>(
-    () => props.initialCamiones,
+  const [camiones, setCamiones] = createSignal<Camion[]>(
+    () => props.initialCamiones ?? [],
   );
+  const [loading, setLoading] = createSignal(
+    () => (props.initialCamiones?.length ?? 0) === 0,
+  );
+  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [statusFilter, setStatusFilter] = createSignal<StatusFilter>("Todos");
   const [query, setQuery] = createSignal("");
+
+  onSettled(() => {
+    void (async () => {
+      setLoadError(null);
+      try {
+        const data = await api.catalogos.camiones.listar();
+        setCamiones(data);
+      } catch (err) {
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "No se pudieron cargar los camiones.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
+  });
 
   // Drawer de creación
   const [placa, setPlaca] = createSignal("");
   const [tipoUnidad, setTipoUnidad] = createSignal("");
   const [capacidadKg, setCapacidadKg] = createSignal("28000");
-  const [estado, setEstado] = createSignal<CamionStatus>("Disponible");
+  const [estado, setEstado] = createSignal<EstadoCamion>("Disponible");
   const [formError, setFormError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
 
@@ -81,7 +107,7 @@ export default function CamionesView(props: Props) {
     return camiones().filter((c) => {
       if (st !== "Todos" && c.estado !== st) return false;
       if (!q) return true;
-      return `${c.placa} ${c.tipoUnidad} ${c.estado} ${c.capacidadKg}`
+      return `${c.placa} ${c.tipo_unidad} ${c.estado} ${c.capacidad_kg}`
         .toLowerCase()
         .includes(q);
     });
@@ -101,7 +127,7 @@ export default function CamionesView(props: Props) {
     setFormError(null);
     setSaving(true);
     try {
-      const created = await dataMiddleware.catalogos.crearCamion({
+      const created = await api.catalogos.camiones.crear({
         placa: placa(),
         tipo_unidad: tipoUnidad(),
         capacidad_kg: Number(capacidadKg()),
@@ -112,7 +138,7 @@ export default function CamionesView(props: Props) {
       notify(`Camión ${created.placa} agregado a la flota.`, "primary");
     } catch (err) {
       setFormError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo registrar el camión.",
       );
@@ -123,6 +149,10 @@ export default function CamionesView(props: Props) {
 
   return (
     <div class="lc-stack">
+      <Show when={loadError()}>
+        {(err) => <AlertBanner tone="error" message={err()} />}
+      </Show>
+
       <KpiStrip columns={3} items={kpiItems()} />
 
       <FilterToolbar<StatusFilter>
@@ -137,12 +167,20 @@ export default function CamionesView(props: Props) {
 
       <article class="no-elevate border small-round no-padding surface-container-lowest">
         <Show
-          when={filtered().length > 0}
+          when={!loading() && filtered().length > 0}
           fallback={
             <EmptyState
               icon="local_shipping"
-              title="No hay camiones que coincidan"
-              description="Prueba otro filtro o registra una nueva unidad en la flota."
+              title={
+                loading()
+                  ? "Cargando flota de camiones..."
+                  : "No hay camiones que coincidan"
+              }
+              description={
+                loading()
+                  ? "Obteniendo catálogo de unidades desde el servidor."
+                  : "Prueba otro filtro o registra una nueva unidad en la flota."
+              }
             />
           }
         >
@@ -161,14 +199,14 @@ export default function CamionesView(props: Props) {
                 {(camion) => (
                   <tr>
                     <td class="bold">{camion.placa}</td>
-                    <td>{camion.tipoUnidad}</td>
-                    <td>{formatKg(camion.capacidadKg)} kg</td>
+                    <td>{camion.tipo_unidad}</td>
+                    <td>{formatKg(camion.capacidad_kg)} kg</td>
                     <td>
                       <StatusChip {...CAMION_STATUS_META[camion.estado]} />
                     </td>
                     <td style={{ "text-align": "right" }}>
                       <a
-                        href={`/catalogos/camiones/${camion.id}`}
+                        href={`/catalogos/camiones/${camion.id_camion}`}
                         class="button border small small-round"
                         style={{ margin: "0" }}
                       >
@@ -283,7 +321,7 @@ export default function CamionesView(props: Props) {
                   id="new-cam-estado"
                   value={estado()}
                   onChange={(e) =>
-                    setEstado(e.currentTarget.value as CamionStatus)
+                    setEstado(e.currentTarget.value as EstadoCamion)
                   }
                 >
                   <option value="Disponible">Disponible</option>

@@ -1,23 +1,29 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import AlertBanner from "@components/ui/AlertBanner";
 import EmptyState from "@components/ui/EmptyState";
 import FilterToolbar, { type FilterOption } from "@components/ui/FilterToolbar";
 import KpiStrip, { type KpiItem } from "@components/ui/KpiStrip";
 import RightDrawer from "@components/ui/RightDrawer";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware, ROLE_LABELS } from "@data/index";
-import type { ClienteResumen, UserRole, UsuarioResumen } from "@data/types";
+import {
+  ApiError,
+  api,
+  type Cliente,
+  ROL_LABELS,
+  type RolUsuario,
+  type Usuario,
+} from "@api/index";
 import { USER_ROLE_META } from "@lib/status";
 import { catalogDrawerStore, notify, useState } from "@stores/index";
 
 interface Props {
-  initialUsuarios: UsuarioResumen[];
-  clientes: ClienteResumen[];
+  initialUsuarios?: Usuario[];
+  clientes?: Cliente[];
 }
 
-type RoleFilter = "Todos" | UserRole;
+type RoleFilter = "Todos" | RolUsuario;
 
-const ALL_ROLES: UserRole[] = [
+const ALL_ROLES: RolUsuario[] = [
   "admin",
   "gerente",
   "operador_interno",
@@ -27,9 +33,16 @@ const ALL_ROLES: UserRole[] = [
 
 export default function UsuariosView(props: Props) {
   const activeDrawer = useState(catalogDrawerStore);
-  const [usuarios, setUsuarios] = createSignal<UsuarioResumen[]>(
-    () => props.initialUsuarios,
+  const [usuarios, setUsuarios] = createSignal<Usuario[]>(
+    () => props.initialUsuarios ?? [],
   );
+  const [clientes, setClientes] = createSignal<Cliente[]>(
+    () => props.clientes ?? [],
+  );
+  const [loading, setLoading] = createSignal(
+    () => (props.initialUsuarios?.length ?? 0) === 0,
+  );
+  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [roleFilter, setRoleFilter] = createSignal<RoleFilter>("Todos");
   const [query, setQuery] = createSignal("");
 
@@ -37,13 +50,38 @@ export default function UsuariosView(props: Props) {
   const [nombre, setNombre] = createSignal("");
   const [correo, setCorreo] = createSignal("");
   const [password, setPassword] = createSignal("");
-  const [rol, setRol] = createSignal<UserRole>("operador_interno");
+  const [rol, setRol] = createSignal<RolUsuario>("operador_interno");
   const [clienteId, setClienteId] = createSignal<string>(() =>
-    props.clientes[0] ? String(props.clientes[0].id) : "",
+    props.clientes?.[0] ? String(props.clientes[0].id_cliente) : "",
   );
   const [activo, setActivo] = createSignal(true);
   const [formError, setFormError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
+
+  onSettled(() => {
+    void (async () => {
+      setLoadError(null);
+      try {
+        const [nextUsuarios, nextClientes] = await Promise.all([
+          api.catalogos.usuarios.listar(),
+          api.catalogos.clientes.listar(),
+        ]);
+        setUsuarios(nextUsuarios);
+        setClientes(nextClientes);
+        if (!clienteId() && nextClientes[0]) {
+          setClienteId(String(nextClientes[0].id_cliente));
+        }
+      } catch (err) {
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "No se pudieron cargar los usuarios.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
+  });
 
   const drawerOpen = createMemo(() => activeDrawer() === "usuario");
 
@@ -86,7 +124,7 @@ export default function UsuariosView(props: Props) {
     return usuarios().filter((u) => {
       if (rf !== "Todos" && u.rol !== rf) return false;
       if (!q) return true;
-      return `${u.nombre} ${u.email} ${ROLE_LABELS[u.rol]} ${u.clienteNombre ?? ""}`
+      return `${u.nombre} ${u.correo} ${ROL_LABELS[u.rol]} ${u.cliente_razon_social ?? ""}`
         .toLowerCase()
         .includes(q);
     });
@@ -107,20 +145,20 @@ export default function UsuariosView(props: Props) {
     setFormError(null);
     setSaving(true);
     try {
-      const created = await dataMiddleware.catalogos.crearUsuario({
+      const created = await api.catalogos.usuarios.crear({
         nombre: nombre(),
         correo: correo(),
         password: password() || undefined,
         rol: rol(),
-        cliente_id: rol() === "cliente" ? Number(clienteId()) || null : null,
+        id_cliente: rol() === "cliente" ? Number(clienteId()) || null : null,
         activo: activo(),
       });
       setUsuarios((prev) => [created, ...prev]);
       closeDrawer();
-      notify(`Usuario ${created.email} creado correctamente.`, "primary");
+      notify(`Usuario ${created.correo} creado correctamente.`, "primary");
     } catch (err) {
       setFormError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo crear el usuario.",
       );
@@ -131,6 +169,10 @@ export default function UsuariosView(props: Props) {
 
   return (
     <div class="lc-stack">
+      <Show when={loadError()}>
+        {(err) => <AlertBanner tone="error" message={err()} />}
+      </Show>
+
       <KpiStrip columns={3} items={kpiItems()} />
 
       <FilterToolbar<RoleFilter>
@@ -145,12 +187,20 @@ export default function UsuariosView(props: Props) {
 
       <article class="no-elevate border small-round no-padding surface-container-lowest">
         <Show
-          when={filtered().length > 0}
+          when={!loading() && filtered().length > 0}
           fallback={
             <EmptyState
               icon="manage_accounts"
-              title="No hay usuarios que coincidan"
-              description="Ajusta el filtro o crea una nueva cuenta desde el botón superior."
+              title={
+                loading()
+                  ? "Cargando usuarios..."
+                  : "No hay usuarios que coincidan"
+              }
+              description={
+                loading()
+                  ? "Obteniendo cuentas y roles desde el servidor."
+                  : "Ajusta el filtro o crea una nueva cuenta desde el botón superior."
+              }
             />
           }
         >
@@ -171,14 +221,14 @@ export default function UsuariosView(props: Props) {
                     <td>
                       <div class="bold">{u.nombre}</div>
                       <div class="small-text" style={{ opacity: "0.72" }}>
-                        {u.email}
+                        {u.correo}
                       </div>
                     </td>
                     <td>
                       <StatusChip {...USER_ROLE_META[u.rol]} />
                     </td>
                     <td class="small-text">
-                      {u.clienteNombre ?? "Personal interno LogiCorp"}
+                      {u.cliente_razon_social ?? "Personal interno LogiCorp"}
                     </td>
                     <td>
                       <StatusChip
@@ -192,7 +242,7 @@ export default function UsuariosView(props: Props) {
                     </td>
                     <td style={{ "text-align": "right" }}>
                       <a
-                        href={`/catalogos/usuarios/${u.id}`}
+                        href={`/catalogos/usuarios/${u.id_usuario}`}
                         class="button border small small-round"
                         style={{ margin: "0" }}
                       >
@@ -298,10 +348,10 @@ export default function UsuariosView(props: Props) {
             <select
               id="new-usr-rol"
               value={rol()}
-              onChange={(e) => setRol(e.currentTarget.value as UserRole)}
+              onChange={(e) => setRol(e.currentTarget.value as RolUsuario)}
             >
               <For each={ALL_ROLES}>
-                {(r) => <option value={r}>{ROLE_LABELS[r]}</option>}
+                {(r) => <option value={r}>{ROL_LABELS[r]}</option>}
               </For>
             </select>
             <label for="new-usr-rol" class="active">
@@ -318,10 +368,10 @@ export default function UsuariosView(props: Props) {
                 value={clienteId()}
                 onChange={(e) => setClienteId(e.currentTarget.value)}
               >
-                <For each={props.clientes}>
+                <For each={clientes()}>
                   {(c) => (
-                    <option value={String(c.id)}>
-                      {c.razonSocial} ({c.nitRut})
+                    <option value={String(c.id_cliente)}>
+                      {c.razon_social} ({c.nit_rut})
                     </option>
                   )}
                 </For>

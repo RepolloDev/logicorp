@@ -1,29 +1,33 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import AlertBanner from "@components/ui/AlertBanner";
 import EmptyState from "@components/ui/EmptyState";
 import FilterToolbar, { type FilterOption } from "@components/ui/FilterToolbar";
 import KpiStrip, { type KpiItem } from "@components/ui/KpiStrip";
 import RightDrawer from "@components/ui/RightDrawer";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type { ConductorResumen, TipoVinculacion } from "@data/types";
+import {
+  ApiError,
+  api,
+  type Conductor,
+  type TipoVinculacion,
+} from "@api/index";
 import { catalogDrawerStore, notify, useState } from "@stores/index";
 
 interface Props {
-  initialConductores: ConductorResumen[];
+  initialConductores?: Conductor[];
 }
 
 type AvailFilter = "Todos" | "Disponible" | "En servicio";
 const FILTERS: AvailFilter[] = ["Todos", "Disponible", "En servicio"];
 
-function conductorAvailabilityBadge(cond: ConductorResumen): {
+function conductorAvailabilityBadge(cond: Conductor): {
   label: string;
   toneClass: string;
 } {
   if (cond.disponible) {
     return { label: "Disponible", toneClass: "primary-container" };
   }
-  if (cond.enRuta) {
+  if (cond.en_ruta) {
     return { label: "En Ruta", toneClass: "blue2 black-text" };
   }
   return { label: "Programado", toneClass: "amber2 black-text" };
@@ -31,11 +35,33 @@ function conductorAvailabilityBadge(cond: ConductorResumen): {
 
 export default function ConductoresView(props: Props) {
   const activeDrawer = useState(catalogDrawerStore);
-  const [conductores, setConductores] = createSignal<ConductorResumen[]>(
-    () => props.initialConductores,
+  const [conductores, setConductores] = createSignal<Conductor[]>(
+    () => props.initialConductores ?? [],
   );
+  const [loading, setLoading] = createSignal(
+    () => (props.initialConductores?.length ?? 0) === 0,
+  );
+  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [filter, setFilter] = createSignal<AvailFilter>("Todos");
   const [query, setQuery] = createSignal("");
+
+  onSettled(() => {
+    void (async () => {
+      setLoadError(null);
+      try {
+        const data = await api.catalogos.conductores.listar();
+        setConductores(data);
+      } catch (err) {
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "No se pudieron cargar los conductores.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
+  });
 
   // Drawer de creación
   const [nombre, setNombre] = createSignal("");
@@ -87,7 +113,7 @@ export default function ConductoresView(props: Props) {
       if (flt === "Disponible" && !c.disponible) return false;
       if (flt === "En servicio" && c.disponible) return false;
       if (!q) return true;
-      return `${c.nombre} ${c.licencia} ${c.telefono} ${c.tipoVinculacion ?? "Propio"}`
+      return `${c.nombre_completo} ${c.licencia} ${c.telefono} ${c.tipo_vinculacion ?? "Propio"}`
         .toLowerCase()
         .includes(q);
     });
@@ -107,18 +133,18 @@ export default function ConductoresView(props: Props) {
     setFormError(null);
     setSaving(true);
     try {
-      const created = await dataMiddleware.catalogos.crearConductor({
-        nombre: nombre(),
+      const created = await api.catalogos.conductores.crear({
+        nombre_completo: nombre(),
         licencia: licencia(),
         telefono: telefono(),
         tipo_vinculacion: vinculacion(),
       });
       setConductores((prev) => [created, ...prev]);
       closeDrawer();
-      notify(`Conductor ${created.nombre} registrado.`, "primary");
+      notify(`Conductor ${created.nombre_completo} registrado.`, "primary");
     } catch (err) {
       setFormError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo registrar el conductor.",
       );
@@ -129,6 +155,10 @@ export default function ConductoresView(props: Props) {
 
   return (
     <div class="lc-stack">
+      <Show when={loadError()}>
+        {(err) => <AlertBanner tone="error" message={err()} />}
+      </Show>
+
       <KpiStrip columns={3} items={kpiItems()} />
 
       <FilterToolbar<AvailFilter>
@@ -143,12 +173,20 @@ export default function ConductoresView(props: Props) {
 
       <article class="no-elevate border small-round no-padding surface-container-lowest">
         <Show
-          when={filtered().length > 0}
+          when={!loading() && filtered().length > 0}
           fallback={
             <EmptyState
               icon="badge"
-              title="No hay conductores que coincidan"
-              description="Ajusta el filtro o registra un nuevo conductor."
+              title={
+                loading()
+                  ? "Cargando conductores..."
+                  : "No hay conductores que coincidan"
+              }
+              description={
+                loading()
+                  ? "Obteniendo nómina de choferes desde el servidor."
+                  : "Ajusta el filtro o registra un nuevo conductor."
+              }
             />
           }
         >
@@ -167,13 +205,13 @@ export default function ConductoresView(props: Props) {
               <For each={filtered()}>
                 {(cond) => (
                   <tr>
-                    <td class="bold">{cond.nombre}</td>
+                    <td class="bold">{cond.nombre_completo}</td>
                     <td>{cond.licencia}</td>
                     <td>{cond.telefono || "-"}</td>
                     <td>
                       <StatusChip
                         size="sm"
-                        label={cond.tipoVinculacion ?? "Propio"}
+                        label={cond.tipo_vinculacion ?? "Propio"}
                         toneClass="surface-container-highest"
                       />
                     </td>
@@ -182,7 +220,7 @@ export default function ConductoresView(props: Props) {
                     </td>
                     <td style={{ "text-align": "right" }}>
                       <a
-                        href={`/catalogos/conductores/${cond.id}`}
+                        href={`/catalogos/conductores/${cond.id_conductor}`}
                         class="button border small small-round"
                         style={{ margin: "0" }}
                       >

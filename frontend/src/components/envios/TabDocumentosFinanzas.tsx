@@ -1,4 +1,15 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import {
+  api,
+  ApiError,
+  descargarArchivo,
+  verArchivo,
+  type DocumentoEnvio,
+  type EnvioExpediente,
+  type GastoImprevisto,
+  type RolUsuario,
+  type TipoDocumentoEnvio,
+} from "@api/index";
 import AlertBanner from "@components/ui/AlertBanner";
 import ConfirmModal from "@components/ui/ConfirmModal";
 import EmptyState from "@components/ui/EmptyState";
@@ -6,55 +17,73 @@ import Modal from "@components/ui/Modal";
 import PdfDropzone from "@components/ui/PdfDropzone";
 import ReasonModal from "@components/ui/ReasonModal";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type {
-  DocumentoEnvio,
-  EnvioDetalle,
-  GastoImprevisto,
-  TipoDocumentoEnvio,
-  UserRole,
-} from "@data/types";
 import { formatDateTime, formatUsd } from "@lib/format";
 import { FACTURA_STATUS_META, TIPO_DOC_LABELS } from "@lib/status";
 import { notify } from "@stores/index";
 
 interface Props {
-  envio: EnvioDetalle;
+  expediente: EnvioExpediente;
   canOperate: boolean;
-  userRole: UserRole;
-  onUpdated: (updated: EnvioDetalle) => void;
+  userRole: RolUsuario | undefined;
+  onReload: () => Promise<void>;
   onOpenFacturaPdf?: () => void;
 }
 
+function filenameFromPath(path: string | null | undefined): string | null {
+  if (!path) return null;
+  const parts = path.split("/");
+  return parts[parts.length - 1] || path;
+}
+
 export default function TabDocumentosFinanzas(props: Props) {
+  const envio = () => props.expediente.envio;
+  const factura = () => props.expediente.factura;
+  const estadoCobro = () => factura()?.estado_cobro ?? "Preliminar";
+
   const docsLocked = createMemo(
     () =>
       !props.canOperate ||
-      props.envio.estado === "EntregadoPOD" ||
-      props.envio.estado === "Cancelado",
+      envio().estado === "EntregadoPOD" ||
+      envio().estado === "Cancelado",
   );
 
   const gastosLocked = createMemo(
     () =>
       !props.canOperate ||
-      props.envio.factura.estadoCobro === "Pagada" ||
-      props.envio.factura.estadoCobro === "Anulada",
+      estadoCobro() === "Pagada" ||
+      estadoCobro() === "Anulada",
   );
 
   const isAdmin = createMemo(() => props.userRole === "admin");
 
   const totals = createMemo(() => {
-    const ppi = props.envio.factura.precioAcordadoUsd;
-    const pi = props.envio.factura.costoInternoUsd;
-    const imprevistosFacturables = props.envio.gastos
-      .filter((g) => g.esFacturableCliente)
-      .reduce((sum, g) => sum + g.montoUsd, 0);
-    const gastosInternos = props.envio.gastos
-      .filter((g) => !g.esFacturableCliente)
-      .reduce((sum, g) => sum + g.montoUsd, 0);
-    const totalFinal = ppi + imprevistosFacturables;
-    const costoTotal = pi + gastosInternos;
-    const margenNeto = totalFinal - costoTotal;
+    const f = factura();
+    const ppi = Number(f?.precio_acordado_usd ?? 0);
+    const pi = Number(f?.costo_interno_base_usd ?? 0);
+    const imprevistosFacturables =
+      f?.total_imprevistos_facturables_usd !== undefined
+        ? Number(f.total_imprevistos_facturables_usd)
+        : props.expediente.gastos
+            .filter((g) => g.es_facturable_cliente)
+            .reduce((sum, g) => sum + Number(g.monto_usd), 0);
+    const gastosInternos =
+      f?.total_gastos_internos_usd !== undefined
+        ? Number(f.total_gastos_internos_usd)
+        : props.expediente.gastos
+            .filter((g) => !g.es_facturable_cliente)
+            .reduce((sum, g) => sum + Number(g.monto_usd), 0);
+    const totalFinal =
+      f?.total_final_usd !== undefined
+        ? Number(f.total_final_usd)
+        : ppi + imprevistosFacturables;
+    const costoTotal =
+      f?.costo_interno_total_usd !== undefined
+        ? Number(f.costo_interno_total_usd)
+        : pi + gastosInternos;
+    const margenNeto =
+      f?.margen_neto_usd !== undefined
+        ? Number(f.margen_neto_usd)
+        : totalFinal - costoTotal;
     return {
       ppi,
       imprevistosFacturables,
@@ -122,14 +151,76 @@ export default function TabDocumentosFinanzas(props: Props) {
   };
 
   const openEditDoc = (doc: DocumentoEnvio) => {
-    setEditingDocId(doc.id);
+    setEditingDocId(doc.id_documento);
     setDocTipo(doc.tipo);
-    setDocNombre(doc.nombreArchivo);
-    setDocVisible(doc.visibleCliente);
+    setDocNombre(doc.nombre_archivo);
+    setDocVisible(doc.visible_cliente);
     setDocFile(null);
-    setDocExistingFile(doc.archivoReal);
+    setDocExistingFile(filenameFromPath(doc.ruta_archivo));
     setDocError(null);
     setDocModalOpen(true);
+  };
+
+  const handleViewDocumento = async (doc: DocumentoEnvio) => {
+    try {
+      await verArchivo("documento", doc.id_documento, doc.nombre_archivo);
+    } catch (err) {
+      notify(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo abrir el documento.",
+        "error",
+      );
+    }
+  };
+
+  const handleDownloadDocumento = async (doc: DocumentoEnvio) => {
+    try {
+      await descargarArchivo("documento", doc.id_documento, doc.nombre_archivo);
+    } catch (err) {
+      notify(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo descargar el documento.",
+        "error",
+      );
+    }
+  };
+
+  const handleViewGasto = async (gasto: GastoImprevisto) => {
+    try {
+      await verArchivo(
+        "gasto",
+        gasto.id_gasto,
+        filenameFromPath(gasto.ruta_respaldo) ??
+          `respaldo-gasto-${gasto.id_gasto}.pdf`,
+      );
+    } catch (err) {
+      notify(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo abrir el respaldo del gasto.",
+        "error",
+      );
+    }
+  };
+
+  const handleDownloadGasto = async (gasto: GastoImprevisto) => {
+    try {
+      await descargarArchivo(
+        "gasto",
+        gasto.id_gasto,
+        filenameFromPath(gasto.ruta_respaldo) ??
+          `respaldo-gasto-${gasto.id_gasto}.pdf`,
+      );
+    } catch (err) {
+      notify(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo descargar el respaldo del gasto.",
+        "error",
+      );
+    }
   };
 
   const handleSaveDoc = async (event: SubmitEvent) => {
@@ -139,35 +230,41 @@ export default function TabDocumentosFinanzas(props: Props) {
       setDocError("Ingresa un nombre descriptivo para el documento.");
       return;
     }
-    if (!editingDocId() && !docFile()) {
+    const docId = editingDocId();
+    const file = docFile();
+    if (!docId && !file) {
       setDocError("Adjunta un archivo PDF o imagen.");
       return;
     }
 
     setDocSaving(true);
     try {
-      const updated = await dataMiddleware.envios.guardarDocumento(
-        props.envio.id,
-        {
-          id: editingDocId(),
+      if (docId) {
+        await api.envios.actualizarDocumento(docId, {
           tipo: docTipo(),
           nombre_archivo: docNombre().trim(),
           visible_cliente: docVisible(),
-          archivoFile: docFile(),
-          archivoReal: docExistingFile(),
-        },
-      );
-      props.onUpdated(updated);
+          archivo_pdf: file,
+        });
+      } else if (file) {
+        await api.envios.subirDocumento(envio().id_envio, {
+          tipo: docTipo(),
+          nombre_archivo: docNombre().trim(),
+          visible_cliente: docVisible(),
+          archivo_pdf: file,
+        });
+      }
+      await props.onReload();
       setDocModalOpen(false);
       notify(
-        editingDocId()
+        docId
           ? "Documento actualizado correctamente."
           : "Documento adjuntado al envío.",
         "primary",
       );
     } catch (err) {
       setDocError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo guardar el documento.",
       );
@@ -188,12 +285,12 @@ export default function TabDocumentosFinanzas(props: Props) {
   };
 
   const openEditGasto = (gasto: GastoImprevisto) => {
-    setEditingGastoId(gasto.id);
+    setEditingGastoId(gasto.id_gasto);
     setGastoConcepto(gasto.concepto);
-    setGastoMonto(String(gasto.montoUsd));
-    setGastoFacturable(gasto.esFacturableCliente);
+    setGastoMonto(String(gasto.monto_usd));
+    setGastoFacturable(gasto.es_facturable_cliente);
     setGastoFile(null);
-    setGastoExistingFile(gasto.archivoRespaldo);
+    setGastoExistingFile(filenameFromPath(gasto.ruta_respaldo));
     setGastoError(null);
     setGastoModalOpen(true);
   };
@@ -217,27 +314,35 @@ export default function TabDocumentosFinanzas(props: Props) {
       return;
     }
 
+    const gastoId = editingGastoId();
     setGastoSaving(true);
     try {
-      const updated = await dataMiddleware.envios.guardarGasto(props.envio.id, {
-        id: editingGastoId(),
-        concepto: gastoConcepto().trim(),
-        monto_usd: monto,
-        es_facturable_cliente: gastoFacturable(),
-        archivoFile: gastoFile(),
-        archivoRespaldo: gastoExistingFile(),
-      });
-      props.onUpdated(updated);
+      if (gastoId) {
+        await api.envios.actualizarGasto(gastoId, {
+          concepto: gastoConcepto().trim(),
+          monto_usd: monto,
+          es_facturable_cliente: gastoFacturable(),
+          archivo_respaldo: gastoFile(),
+        });
+      } else {
+        await api.envios.crearGasto(envio().id_envio, {
+          concepto: gastoConcepto().trim(),
+          monto_usd: monto,
+          es_facturable_cliente: gastoFacturable(),
+          archivo_respaldo: gastoFile(),
+        });
+      }
+      await props.onReload();
       setGastoModalOpen(false);
       notify(
-        editingGastoId()
+        gastoId
           ? "Gasto actualizado y totales recalculados."
           : "Gasto registrado en el expediente.",
         "primary",
       );
     } catch (err) {
       setGastoError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo guardar el gasto.",
       );
@@ -251,17 +356,12 @@ export default function TabDocumentosFinanzas(props: Props) {
     if (!target) return;
     setDeleting(true);
     try {
-      const updated =
-        target.kind === "doc"
-          ? await dataMiddleware.envios.eliminarDocumento(
-              props.envio.id,
-              target.id,
-            )
-          : await dataMiddleware.envios.eliminarGasto(
-              props.envio.id,
-              target.id,
-            );
-      props.onUpdated(updated);
+      if (target.kind === "doc") {
+        await api.envios.eliminarDocumento(target.id);
+      } else {
+        await api.envios.eliminarGasto(target.id);
+      }
+      await props.onReload();
       setDeleteTarget(null);
       notify(
         target.kind === "doc" ? "Documento eliminado." : "Gasto eliminado.",
@@ -269,7 +369,7 @@ export default function TabDocumentosFinanzas(props: Props) {
       );
     } catch (err) {
       notify(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo eliminar el registro.",
         "error",
@@ -284,20 +384,17 @@ export default function TabDocumentosFinanzas(props: Props) {
     setFacturaError(null);
     setFacturaSaving(true);
     try {
-      const updated = await dataMiddleware.envios.actualizarFactura(
-        props.envio.id,
-        {
-          estado_cobro: "Pagada",
-          referencia_pago: payRef().trim(),
-        },
-      );
-      props.onUpdated(updated);
+      await api.envios.cambiarEstadoFactura(envio().id_envio, {
+        estado_cobro: "Pagada",
+        referencia_pago: payRef().trim() || null,
+      });
+      await props.onReload();
       setPayOpen(false);
       setPayRef("");
       notify("Factura marcada como Pagada.", "primary");
     } catch (err) {
       setFacturaError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo confirmar el pago.",
       );
@@ -317,14 +414,11 @@ export default function TabDocumentosFinanzas(props: Props) {
 
     setFacturaSaving(true);
     try {
-      const updated = await dataMiddleware.envios.actualizarFactura(
-        props.envio.id,
-        {
-          estado_cobro: action,
-          motivo: motivoText.trim(),
-        },
-      );
-      props.onUpdated(updated);
+      await api.envios.cambiarEstadoFactura(envio().id_envio, {
+        estado_cobro: action,
+        motivo: motivoText.trim(),
+      });
+      await props.onReload();
       setFacturaReasonAction(null);
       setFacturaMotivo("");
       notify(
@@ -335,7 +429,7 @@ export default function TabDocumentosFinanzas(props: Props) {
       );
     } catch (err) {
       setFacturaError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo actualizar el estado de la factura.",
       );
@@ -345,7 +439,7 @@ export default function TabDocumentosFinanzas(props: Props) {
   };
 
   const facturaBadge = createMemo(
-    () => FACTURA_STATUS_META[props.envio.factura.estadoCobro],
+    () => FACTURA_STATUS_META[estadoCobro()],
   );
 
   return (
@@ -361,7 +455,7 @@ export default function TabDocumentosFinanzas(props: Props) {
               <div class="max">
                 <h6 class="no-margin bold">Documentos PDF</h6>
                 <div class="small-text" style={{ opacity: "0.72" }}>
-                  {props.envio.documentos.length} archivos en expediente
+                  {props.expediente.documentos.length} archivos en expediente
                 </div>
               </div>
               <Show when={!docsLocked()}>
@@ -377,7 +471,7 @@ export default function TabDocumentosFinanzas(props: Props) {
             </div>
 
             <Show
-              when={props.envio.documentos.length > 0}
+              when={props.expediente.documentos.length > 0}
               fallback={
                 <EmptyState
                   compact
@@ -387,7 +481,7 @@ export default function TabDocumentosFinanzas(props: Props) {
               }
             >
               <div class="lc-stack" style={{ gap: "0.65rem" }}>
-                <For each={props.envio.documentos}>
+                <For each={props.expediente.documentos}>
                   {(doc) => (
                     <article class="no-elevate border small-round small-padding surface-container-low">
                       <div class="row small-space">
@@ -397,9 +491,9 @@ export default function TabDocumentosFinanzas(props: Props) {
                         <div class="max" style={{ "min-inline-size": "0" }}>
                           <div
                             class="bold small-text lc-truncate"
-                            title={doc.nombreArchivo}
+                            title={doc.nombre_archivo}
                           >
-                            {doc.nombreArchivo}
+                            {doc.nombre_archivo}
                           </div>
                           <div
                             class="row small-space wrap"
@@ -414,9 +508,9 @@ export default function TabDocumentosFinanzas(props: Props) {
                               size="sm"
                             />
                             <StatusChip
-                              label={doc.visibleCliente ? "Público" : "Interno"}
+                              label={doc.visible_cliente ? "Público" : "Interno"}
                               toneClass={
-                                doc.visibleCliente
+                                doc.visible_cliente
                                   ? "secondary-container"
                                   : "surface-container-highest"
                               }
@@ -426,7 +520,7 @@ export default function TabDocumentosFinanzas(props: Props) {
                               class="small-text"
                               style={{ opacity: "0.68" }}
                             >
-                              {formatDateTime(doc.fechaSubida)}
+                              {formatDateTime(doc.fecha_subida)}
                             </span>
                           </div>
                         </div>
@@ -438,14 +532,20 @@ export default function TabDocumentosFinanzas(props: Props) {
                           <button
                             type="button"
                             class="circle transparent small"
-                            title={`Descargar ${doc.archivoReal}`}
-                            aria-label={`Descargar ${doc.nombreArchivo}`}
-                            onClick={() =>
-                              notify(
-                                `Descargando ${doc.archivoReal}...`,
-                                "primary",
-                              )
-                            }
+                            title={`Ver ${doc.nombre_archivo}`}
+                            aria-label={`Ver ${doc.nombre_archivo}`}
+                            disabled={!doc.ruta_archivo}
+                            onClick={() => void handleViewDocumento(doc)}
+                          >
+                            <i>visibility</i>
+                          </button>
+                          <button
+                            type="button"
+                            class="circle transparent small"
+                            title={`Descargar ${doc.nombre_archivo}`}
+                            aria-label={`Descargar ${doc.nombre_archivo}`}
+                            disabled={!doc.ruta_archivo}
+                            onClick={() => void handleDownloadDocumento(doc)}
                           >
                             <i>download</i>
                           </button>
@@ -467,8 +567,8 @@ export default function TabDocumentosFinanzas(props: Props) {
                               onClick={() =>
                                 setDeleteTarget({
                                   kind: "doc",
-                                  id: doc.id,
-                                  label: doc.nombreArchivo,
+                                  id: doc.id_documento,
+                                  label: doc.nombre_archivo,
                                 })
                               }
                             >
@@ -495,7 +595,7 @@ export default function TabDocumentosFinanzas(props: Props) {
               <div class="max">
                 <h6 class="no-margin bold">Gastos e imprevistos</h6>
                 <div class="small-text" style={{ opacity: "0.72" }}>
-                  {props.envio.gastos.length} registros cargados
+                  {props.expediente.gastos.length} registros cargados
                 </div>
               </div>
               <Show when={!gastosLocked()}>
@@ -511,7 +611,7 @@ export default function TabDocumentosFinanzas(props: Props) {
             </div>
 
             <Show
-              when={props.envio.gastos.length > 0}
+              when={props.expediente.gastos.length > 0}
               fallback={
                 <EmptyState
                   compact
@@ -521,7 +621,7 @@ export default function TabDocumentosFinanzas(props: Props) {
               }
             >
               <div class="lc-stack" style={{ gap: "0.65rem" }}>
-                <For each={props.envio.gastos}>
+                <For each={props.expediente.gastos}>
                   {(gasto) => (
                     <article class="no-elevate border small-round small-padding surface-container-low">
                       <div class="row small-space">
@@ -541,40 +641,46 @@ export default function TabDocumentosFinanzas(props: Props) {
                           >
                             <StatusChip
                               label={
-                                gasto.esFacturableCliente
+                                gasto.es_facturable_cliente
                                   ? "Facturable"
                                   : "Interno"
                               }
                               toneClass={
-                                gasto.esFacturableCliente
+                                gasto.es_facturable_cliente
                                   ? "primary-container"
                                   : "surface-container-highest"
                               }
                               size="sm"
                             />
-                            <Show when={gasto.archivoRespaldo}>
+                            <Show when={gasto.ruta_respaldo}>
                               {(file) => (
-                                <button
-                                  type="button"
-                                  class="chip small transparent no-margin primary-text"
-                                  title={`Respaldo: ${file()}`}
-                                  onClick={() =>
-                                    notify(
-                                      `Descargando respaldo ${file()}...`,
-                                      "primary",
-                                    )
-                                  }
-                                >
-                                  <i class="tiny">attach_file</i>
-                                  <span>Respaldo</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    class="chip small transparent no-margin primary-text"
+                                    title={`Ver respaldo: ${filenameFromPath(file())}`}
+                                    onClick={() => void handleViewGasto(gasto)}
+                                  >
+                                    <i class="tiny">visibility</i>
+                                    <span>Ver respaldo</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="circle transparent small no-margin"
+                                    title={`Descargar respaldo: ${filenameFromPath(file())}`}
+                                    aria-label="Descargar respaldo"
+                                    onClick={() => void handleDownloadGasto(gasto)}
+                                  >
+                                    <i class="tiny">download</i>
+                                  </button>
+                                </>
                               )}
                             </Show>
                             <span
                               class="small-text"
                               style={{ opacity: "0.68" }}
                             >
-                              {formatDateTime(gasto.fechaHora)}
+                              {formatDateTime(gasto.fecha_hora)}
                             </span>
                           </div>
                         </div>
@@ -583,7 +689,7 @@ export default function TabDocumentosFinanzas(props: Props) {
                           class="bold"
                           style={{ "white-space": "nowrap", "flex-shrink": "0" }}
                         >
-                          {formatUsd(gasto.montoUsd)}
+                          {formatUsd(gasto.monto_usd)}
                         </div>
 
                         <Show when={!gastosLocked()}>
@@ -608,7 +714,7 @@ export default function TabDocumentosFinanzas(props: Props) {
                               onClick={() =>
                                 setDeleteTarget({
                                   kind: "gasto",
-                                  id: gasto.id,
+                                  id: gasto.id_gasto,
                                   label: gasto.concepto,
                                 })
                               }
@@ -636,8 +742,8 @@ export default function TabDocumentosFinanzas(props: Props) {
           <div class="max" style={{ "min-inline-size": "14rem" }}>
             <div class="row small-space">
               <h6 class="no-margin bold">
-                {props.envio.factura.numeroFactura
-                  ? `Factura ${props.envio.factura.numeroFactura}`
+                {factura()?.numero_factura
+                  ? `Factura ${factura()!.numero_factura}`
                   : "Factura (vista previa preliminar)"}
               </h6>
               <StatusChip
@@ -646,13 +752,13 @@ export default function TabDocumentosFinanzas(props: Props) {
               />
             </div>
             <div class="small-text" style={{ opacity: "0.75" }}>
-              {props.envio.factura.estadoCobro === "Preliminar"
+              {estadoCobro() === "Preliminar"
                 ? "La factura se emite automáticamente al completar el Check-out + POD en Almacén."
-                : props.envio.factura.referenciaPago
-                  ? `Referencia de pago: ${props.envio.factura.referenciaPago}`
-                  : props.envio.factura.motivoEstado
-                    ? `Motivo registrado: ${props.envio.factura.motivoEstado}`
-                    : `Emitida el ${formatDateTime(props.envio.factura.fechaEmision)}`}
+                : factura()?.referencia_pago
+                  ? `Referencia de pago: ${factura()!.referencia_pago}`
+                  : factura()?.motivo_estado
+                    ? `Motivo registrado: ${factura()!.motivo_estado}`
+                    : `Emitida el ${formatDateTime(factura()?.fecha_emision)}`}
             </div>
           </div>
 
@@ -660,8 +766,8 @@ export default function TabDocumentosFinanzas(props: Props) {
             <Show
               when={
                 props.onOpenFacturaPdf &&
-                (props.envio.estado === "EntregadoPOD" ||
-                  props.envio.factura.estadoCobro !== "Preliminar")
+                (envio().estado === "EntregadoPOD" ||
+                  estadoCobro() !== "Preliminar")
               }
             >
               <button
@@ -675,7 +781,7 @@ export default function TabDocumentosFinanzas(props: Props) {
             </Show>
 
             <Show when={props.canOperate}>
-              <Show when={props.envio.factura.estadoCobro === "Emitida"}>
+              <Show when={estadoCobro() === "Emitida"}>
                 <button
                   type="button"
                   class="primary small small-round no-margin"
@@ -705,8 +811,7 @@ export default function TabDocumentosFinanzas(props: Props) {
               <Show
                 when={
                   isAdmin() &&
-                  (props.envio.factura.estadoCobro === "Pagada" ||
-                    props.envio.factura.estadoCobro === "Anulada")
+                  (estadoCobro() === "Pagada" || estadoCobro() === "Anulada")
                 }
               >
                 <button
@@ -1042,8 +1147,8 @@ export default function TabDocumentosFinanzas(props: Props) {
         onClose={() => setPayOpen(false)}
         title="Confirmar pago de factura"
         subtitle={
-          props.envio.factura.numeroFactura
-            ? `Factura ${props.envio.factura.numeroFactura}`
+          factura()?.numero_factura
+            ? `Factura ${factura()!.numero_factura}`
             : undefined
         }
         width="30rem"

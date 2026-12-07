@@ -1,12 +1,6 @@
 ---
 import GpsSimulatorView from "@components/gps/GpsSimulatorView";
-import { dataMiddleware } from "@data/index";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
-
-const [viajesActivos, geocercas] = await Promise.all([
-  dataMiddleware.gps.viajesActivos(),
-  dataMiddleware.rutas.geocercas(),
-]);
 ---
 
 <SidebarLayout
@@ -14,9 +8,5 @@ const [viajesActivos, geocercas] = await Promise.all([
   pageTitle="Simulador de Telemetría GPS y Geocercas"
   subtitle="Emite posiciones GPS para viajes en ruta, calcula ETA y desvíos, y dispara estados aduaneros y alertas automáticas."
 >
-  <GpsSimulatorView
-    client:load
-    initialViajes={viajesActivos}
-    geocercas={geocercas}
-  />
+  <GpsSimulatorView client:load />
 </SidebarLayout>

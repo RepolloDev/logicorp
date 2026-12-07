@@ -1,7 +1,7 @@
 export { createMapState, createState } from "@stores/createStore";
 export type { SimpleMapState, SimpleState, StoreOptions } from "@stores/createStore";
 export { bindText } from "@stores/dom";
-export { sessionStore, switchDemoRole } from "@stores/session";
+export { clearSession, sessionStore } from "@stores/session";
 export {
   catalogDrawerStore,
   createEnvioDrawerStore,

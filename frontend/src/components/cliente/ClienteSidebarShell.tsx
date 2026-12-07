@@ -1,7 +1,7 @@
 import { navigate } from "astro:transitions/client";
-import { createMemo, createSignal, For, onSettled } from "solid-js";
-import { AUTH_SOURCE, clearAuthTokens, dataMiddleware } from "@data/index";
-import { sessionStore, useState } from "@stores/index";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { api, clearAuthTokens } from "@api/index";
+import { clearSession, sessionStore, useState } from "@stores/index";
 
 interface Props {
   currentPath: string;
@@ -49,17 +49,19 @@ export default function ClienteSidebarShell(props: Props) {
     document.addEventListener("astro:after-swap", syncPath);
     document.addEventListener("astro:page-load", syncPath);
 
-    if (AUTH_SOURCE === "django") {
-      void dataMiddleware.auth
-        .me()
-        .then((me) => {
-          sessionStore.set(me);
-        })
-        .catch(() => {
-          clearAuthTokens();
-          void navigate("/auth/login");
-        });
-    }
+    void api.auth
+      .me()
+      .then((me) => {
+        sessionStore.set(me);
+        if (me.rol !== "cliente") {
+          void navigate(me.rol === "operador_almacen" ? "/almacen" : "/tablero");
+        }
+      })
+      .catch(() => {
+        clearAuthTokens();
+        clearSession();
+        void navigate("/auth/login");
+      });
 
     return () => {
       document.removeEventListener("astro:after-swap", syncPath);
@@ -68,7 +70,8 @@ export default function ClienteSidebarShell(props: Props) {
   });
 
   const handleLogout = async () => {
-    await dataMiddleware.auth.logout();
+    await api.auth.logout();
+    clearSession();
     void navigate("/auth/login");
   };
 
@@ -115,48 +118,52 @@ export default function ClienteSidebarShell(props: Props) {
         <hr />
         <div class="small-space" />
 
-        <article
-          class="no-elevate border small-round small-padding surface-container"
-          style={{
-            "inline-size": "100%",
-            "max-inline-size": "100%",
-            margin: "0",
-            "box-sizing": "border-box",
-          }}
-          title={`${user().email} · Cliente`}
-        >
-          <div
-            class="row small-space"
-            style={{ "min-inline-size": "0", overflow: "hidden" }}
-          >
-            <i class="primary-text" style={{ "flex-shrink": "0" }}>
-              business
-            </i>
-            <div class="max" style={{ "min-inline-size": "0", overflow: "hidden" }}>
+        <Show when={user()}>
+          {(current) => (
+            <article
+              class="no-elevate border small-round small-padding surface-container"
+              style={{
+                "inline-size": "100%",
+                "max-inline-size": "100%",
+                margin: "0",
+                "box-sizing": "border-box",
+              }}
+              title={`${current().correo} · Cliente`}
+            >
               <div
-                class="bold small-text"
-                style={{
-                  overflow: "hidden",
-                  "text-overflow": "ellipsis",
-                  "white-space": "nowrap",
-                }}
+                class="row small-space"
+                style={{ "min-inline-size": "0", overflow: "hidden" }}
               >
-                {user().nombre}
+                <i class="primary-text" style={{ "flex-shrink": "0" }}>
+                  business
+                </i>
+                <div class="max" style={{ "min-inline-size": "0", overflow: "hidden" }}>
+                  <div
+                    class="bold small-text"
+                    style={{
+                      overflow: "hidden",
+                      "text-overflow": "ellipsis",
+                      "white-space": "nowrap",
+                    }}
+                  >
+                    {current().nombre}
+                  </div>
+                  <div
+                    class="small-text"
+                    style={{
+                      overflow: "hidden",
+                      "text-overflow": "ellipsis",
+                      "white-space": "nowrap",
+                      opacity: "0.8",
+                    }}
+                  >
+                    {current().correo}
+                  </div>
+                </div>
               </div>
-              <div
-                class="small-text"
-                style={{
-                  overflow: "hidden",
-                  "text-overflow": "ellipsis",
-                  "white-space": "nowrap",
-                  opacity: "0.8",
-                }}
-              >
-                {user().email}
-              </div>
-            </div>
-          </div>
-        </article>
+            </article>
+          )}
+        </Show>
 
         <div class="small-space" />
 

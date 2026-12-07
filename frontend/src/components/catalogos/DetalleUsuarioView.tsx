@@ -1,20 +1,28 @@
 import { navigate } from "astro:transitions/client";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import AlertBanner from "@components/ui/AlertBanner";
 import ConfirmModal from "@components/ui/ConfirmModal";
+import EmptyState from "@components/ui/EmptyState";
 import EntityHeaderCard from "@components/ui/EntityHeaderCard";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware, ROLE_LABELS } from "@data/index";
-import type { ClienteResumen, UserRole, UsuarioResumen } from "@data/types";
+import {
+  ApiError,
+  api,
+  type Cliente,
+  ROL_LABELS,
+  type RolUsuario,
+  type Usuario,
+} from "@api/index";
 import { USER_ROLE_META } from "@lib/status";
 import { notify, sessionStore, useState } from "@stores/index";
 
 interface Props {
-  initialUsuario: UsuarioResumen;
-  clientes: ClienteResumen[];
+  id: string;
+  initialUsuario?: Usuario;
+  clientes?: Cliente[];
 }
 
-const ALL_ROLES: UserRole[] = [
+const ALL_ROLES: RolUsuario[] = [
   "admin",
   "gerente",
   "operador_interno",
@@ -26,21 +34,35 @@ const DEFAULT_INTERNAL_TEMP_PASSWORD = "LogiCorp2026";
 
 export default function DetalleUsuarioView(props: Props) {
   const user = useState(sessionStore);
-  const [usuario, setUsuario] = createSignal<UsuarioResumen>(
-    () => props.initialUsuario,
+  const [usuario, setUsuario] = createSignal<Usuario | null>(
+    () => props.initialUsuario ?? null,
   );
+  const [clientes, setClientes] = createSignal<Cliente[]>(
+    () => props.clientes ?? [],
+  );
+  const [loading, setLoading] = createSignal(() => !props.initialUsuario);
+  const [notFound, setNotFound] = createSignal(false);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
-  const [nombre, setNombre] = createSignal(() => props.initialUsuario.nombre);
-  const [correo, setCorreo] = createSignal(() => props.initialUsuario.email);
-  const [rol, setRol] = createSignal<UserRole>(() => props.initialUsuario.rol);
+  const [nombre, setNombre] = createSignal(
+    () => props.initialUsuario?.nombre ?? "",
+  );
+  const [correo, setCorreo] = createSignal(
+    () => props.initialUsuario?.correo ?? "",
+  );
+  const [rol, setRol] = createSignal<RolUsuario>(
+    () => props.initialUsuario?.rol ?? "operador_interno",
+  );
   const [clienteId, setClienteId] = createSignal<string>(() =>
-    props.initialUsuario.clienteId
-      ? String(props.initialUsuario.clienteId)
-      : props.clientes[0]
-        ? String(props.clientes[0].id)
+    props.initialUsuario?.id_cliente
+      ? String(props.initialUsuario.id_cliente)
+      : props.clientes?.[0]
+        ? String(props.clientes[0].id_cliente)
         : "",
   );
-  const [activo, setActivo] = createSignal(() => props.initialUsuario.activo);
+  const [activo, setActivo] = createSignal(
+    () => props.initialUsuario?.activo ?? true,
+  );
 
   const [error, setError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
@@ -57,39 +79,90 @@ export default function DetalleUsuarioView(props: Props) {
   const [resetting, setResetting] = createSignal(false);
   const [lastResetResult, setLastResetResult] = createSignal<{
     passwordTemporal: string;
-    origen: string;
+    detail: string;
   } | null>(null);
 
-  const isAdmin = createMemo(() => user().rol === "admin");
+  const isAdmin = createMemo(() => user()?.rol === "admin");
 
-  const linkedClient = createMemo(() =>
-    usuario().clienteId
-      ? props.clientes.find((c) => c.id === usuario().clienteId) ?? null
-      : null,
-  );
+  const linkedClient = createMemo(() => {
+    const u = usuario();
+    return u?.id_cliente
+      ? (clientes().find((c) => c.id_cliente === u.id_cliente) ?? null)
+      : null;
+  });
 
-  const hasClientNit = createMemo(() => Boolean(linkedClient()?.nitRut));
+  const hasClientNit = createMemo(() => Boolean(linkedClient()?.nit_rut));
+
+  const applyUsuario = (u: Usuario, cliList?: Cliente[]) => {
+    setUsuario(u);
+    setNombre(u.nombre);
+    setCorreo(u.correo);
+    setRol(u.rol);
+    const list = cliList ?? clientes();
+    setClienteId(
+      u.id_cliente
+        ? String(u.id_cliente)
+        : list[0]
+          ? String(list[0].id_cliente)
+          : "",
+    );
+    setActivo(u.activo);
+  };
+
+  onSettled(() => {
+    const idNum = Number(props.id);
+    if (!Number.isFinite(idNum) || idNum <= 0) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+    void (async () => {
+      setLoadError(null);
+      try {
+        const [nextUsuario, nextClientes] = await Promise.all([
+          api.catalogos.usuarios.obtener(idNum),
+          api.catalogos.clientes.listar(),
+        ]);
+        setClientes(nextClientes);
+        applyUsuario(nextUsuario, nextClientes);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true);
+        } else {
+          setLoadError(
+            err instanceof ApiError
+              ? err.message
+              : "No se pudo cargar el usuario.",
+          );
+        }
+      } finally {
+        setLoading(false);
+      }
+    })();
+  });
 
   const handleSave = async (event: SubmitEvent) => {
     event.preventDefault();
+    const current = usuario();
+    if (!current) return;
     setError(null);
     setSaving(true);
     try {
-      const updated = await dataMiddleware.catalogos.actualizarUsuario(
-        usuario().id,
+      const updated = await api.catalogos.usuarios.actualizar(
+        current.id_usuario,
         {
           nombre: nombre(),
           correo: correo(),
           rol: rol(),
-          cliente_id: rol() === "cliente" ? Number(clienteId()) || null : null,
+          id_cliente: rol() === "cliente" ? Number(clienteId()) || null : null,
           activo: activo(),
         },
       );
-      setUsuario(updated);
-      notify(`Usuario ${updated.email} actualizado.`, "primary");
+      applyUsuario(updated);
+      notify(`Usuario ${updated.correo} actualizado.`, "primary");
     } catch (err) {
       setError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudieron guardar los cambios.",
       );
@@ -99,6 +172,8 @@ export default function DetalleUsuarioView(props: Props) {
   };
 
   const handleResetPassword = async () => {
+    const current = usuario();
+    if (!current) return;
     setResetError(null);
     const customPass = tempPassword().trim();
     if (!hasClientNit() && customPass.length < 6) {
@@ -110,22 +185,22 @@ export default function DetalleUsuarioView(props: Props) {
 
     setResetting(true);
     try {
-      const res = await dataMiddleware.catalogos.resetearPasswordUsuario(
-        usuario().id,
+      const res = await api.catalogos.usuarios.resetPassword(
+        current.id_usuario,
         hasClientNit() ? undefined : { password_temporal: customPass },
       );
       setLastResetResult({
-        passwordTemporal: res.passwordTemporal,
-        origen: res.origen,
+        passwordTemporal: res.password_temporal,
+        detail: res.detail,
       });
       setResetOpen(false);
       notify(
-        `Contraseña restablecida a ${res.passwordTemporal} (${res.origen}).`,
+        `Contraseña restablecida a ${res.password_temporal}.`,
         "primary",
       );
     } catch (err) {
       setResetError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo restablecer la contraseña.",
       );
@@ -135,15 +210,17 @@ export default function DetalleUsuarioView(props: Props) {
   };
 
   const handleDelete = async () => {
+    const current = usuario();
+    if (!current) return;
     setDeleteError(null);
     setDeleting(true);
     try {
-      await dataMiddleware.catalogos.eliminarUsuario(usuario().id);
-      notify(`Usuario ${usuario().email} eliminado.`, "primary");
+      await api.catalogos.usuarios.eliminar(current.id_usuario);
+      notify(`Usuario ${current.correo} eliminado.`, "primary");
       void navigate("/catalogos/usuarios");
     } catch (err) {
       setDeleteError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo eliminar el usuario.",
       );
@@ -153,23 +230,64 @@ export default function DetalleUsuarioView(props: Props) {
   };
 
   return (
-    <div class="lc-stack">
-      <EntityHeaderCard
-        title={usuario().nombre}
-        subtitle={usuario().email}
-        badges={
-          <>
-            <StatusChip {...USER_ROLE_META[usuario().rol]} />
-            <StatusChip
-              label={usuario().activo ? "Activo" : "Inactivo"}
-              toneClass={
-                usuario().activo
-                  ? "primary-container"
-                  : "surface-container-highest"
+    <Show
+      when={!loading()}
+      fallback={
+        <article class="no-elevate border small-round padding surface-container-lowest">
+          <EmptyState
+            icon="manage_accounts"
+            title="Cargando usuario..."
+            description="Obteniendo permisos y datos de acceso desde el servidor."
+          />
+        </article>
+      }
+    >
+      <Show
+        when={!notFound() && usuario()}
+        fallback={
+          <article class="no-elevate border small-round padding surface-container-lowest">
+            <EmptyState
+              icon="manage_accounts"
+              title={
+                loadError()
+                  ? "Error al cargar usuario"
+                  : "Usuario no encontrado"
+              }
+              description={
+                loadError() ??
+                "La cuenta solicitada no existe o fue eliminada del sistema."
+              }
+              action={
+                <a
+                  href="/catalogos/usuarios"
+                  class="button border small-round"
+                >
+                  <i>arrow_back</i>
+                  <span>Volver a usuarios</span>
+                </a>
               }
             />
-          </>
+          </article>
         }
+      >
+        {(u) => (
+          <div class="lc-stack">
+            <EntityHeaderCard
+              title={u().nombre}
+              subtitle={u().correo}
+              badges={
+                <>
+                  <StatusChip {...USER_ROLE_META[u().rol]} />
+                  <StatusChip
+                    label={u().activo ? "Activo" : "Inactivo"}
+                    toneClass={
+                      u().activo
+                        ? "primary-container"
+                        : "surface-container-highest"
+                    }
+                  />
+                </>
+              }
         actions={
           <Show when={isAdmin()}>
             <button
@@ -205,7 +323,8 @@ export default function DetalleUsuarioView(props: Props) {
               <AlertBanner tone="primary" icon="key">
                 <span class="small-text">
                   Contraseña restablecida temporalmente a{" "}
-                  <strong>{res().passwordTemporal}</strong> ({res().origen}).
+                  <strong>{res().passwordTemporal}</strong>
+                  {res().detail ? ` (${res().detail})` : ""}.
                 </span>
               </AlertBanner>
             )}
@@ -275,10 +394,10 @@ export default function DetalleUsuarioView(props: Props) {
                   id="edit-usr-rol"
                   disabled={!isAdmin()}
                   value={rol()}
-                  onChange={(e) => setRol(e.currentTarget.value as UserRole)}
+                  onChange={(e) => setRol(e.currentTarget.value as RolUsuario)}
                 >
                   <For each={ALL_ROLES}>
-                    {(r) => <option value={r}>{ROLE_LABELS[r]}</option>}
+                    {(r) => <option value={r}>{ROL_LABELS[r]}</option>}
                   </For>
                 </select>
                 <label for="edit-usr-rol" class="active">
@@ -298,10 +417,10 @@ export default function DetalleUsuarioView(props: Props) {
                     value={clienteId()}
                     onChange={(e) => setClienteId(e.currentTarget.value)}
                   >
-                    <For each={props.clientes}>
+                    <For each={clientes()}>
                       {(c) => (
-                        <option value={String(c.id)}>
-                          {c.razonSocial} ({c.nitRut})
+                        <option value={String(c.id_cliente)}>
+                          {c.razon_social} ({c.nit_rut})
                         </option>
                       )}
                     </For>
@@ -357,7 +476,7 @@ export default function DetalleUsuarioView(props: Props) {
         open={resetOpen()}
         onClose={() => setResetOpen(false)}
         onConfirm={handleResetPassword}
-        title={`Resetear contraseña · ${usuario().nombre}`}
+        title={`Resetear contraseña · ${u().nombre}`}
         subtitle="La nueva contraseña temporal se aplicará de inmediato y quedará registrada en Auditoría."
         confirmLabel="Confirmar reseteo"
         confirmIcon="lock_reset"
@@ -372,7 +491,7 @@ export default function DetalleUsuarioView(props: Props) {
             <>
               <p class="small-text no-margin">
                 Define o confirma la contraseña temporal para la cuenta interna{" "}
-                <strong>{usuario().email}</strong>:
+                <strong>{u().correo}</strong>:
               </p>
               <div class="field label prefix border small-round no-margin">
                 <i>key</i>
@@ -401,14 +520,14 @@ export default function DetalleUsuarioView(props: Props) {
         >
           <p class="small-text no-margin">
             Se restablecerá la contraseña de acceso para{" "}
-            <strong>{usuario().email}</strong> al NIT/RUT de su empresa cliente:
+            <strong>{u().correo}</strong> al NIT/RUT de su empresa cliente:
           </p>
           <article class="no-elevate border small-round small-padding surface-container-low">
             <div class="small-text" style={{ opacity: "0.75" }}>
-              NIT/RUT de {linkedClient()!.razonSocial}
+              NIT/RUT de {linkedClient()!.razon_social}
             </div>
             <div class="bold" style={{ "font-size": "1rem" }}>
-              {linkedClient()!.nitRut}
+              {linkedClient()!.nit_rut}
             </div>
           </article>
         </Show>
@@ -418,7 +537,7 @@ export default function DetalleUsuarioView(props: Props) {
         open={deleteOpen()}
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
-        title={`Eliminar cuenta ${usuario().email}`}
+        title={`Eliminar cuenta ${u().correo}`}
         subtitle="Se recomienda desactivar cuentas con actividad histórica en lugar de eliminarlas."
         confirmLabel="Eliminar usuario"
         confirmIcon="delete"
@@ -429,9 +548,12 @@ export default function DetalleUsuarioView(props: Props) {
       >
         <p class="small-text no-margin">
           ¿Confirmas eliminar permanentemente la cuenta{" "}
-          <strong>{usuario().email}</strong>?
+          <strong>{u().correo}</strong>?
         </p>
       </ConfirmModal>
     </div>
+        )}
+      </Show>
+    </Show>
   );
 }

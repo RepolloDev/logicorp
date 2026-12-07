@@ -1,20 +1,23 @@
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import {
+  api,
+  ApiError,
+  descargarArchivo,
+  verArchivo,
+  type CanalAduana,
+  type EnvioExpediente,
+  type EstadoTramiteAduana,
+  type TipoDocumentoAduana,
+} from "@api/index";
 import AlertBanner from "@components/ui/AlertBanner";
 import PdfDropzone from "@components/ui/PdfDropzone";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type {
-  CanalAduana,
-  EnvioDetalle,
-  EstadoTramiteAduana,
-  TipoDocumentoAduana,
-} from "@data/types";
 import { formatDateTime } from "@lib/format";
 import { notify } from "@stores/index";
 
 interface Props {
-  envio: EnvioDetalle;
+  expediente: EnvioExpediente;
   canOperate: boolean;
-  onUpdated: (updated: EnvioDetalle) => void;
+  onReload: () => Promise<void>;
 }
 
 const ADUANAS_COMUNES = [
@@ -26,49 +29,55 @@ const ADUANAS_COMUNES = [
   "Aduana Interior Santa Cruz (Parque Industrial)",
 ];
 
-type ActiveCanal = Exclude<CanalAduana, null>;
+function filenameFromPath(path: string | null | undefined): string | null {
+  if (!path) return null;
+  const parts = path.split("/");
+  return parts[parts.length - 1] || path;
+}
 
 export default function TabAduana(props: Props) {
   const [aduana, setAduana] = createSignal(
-    () => props.envio.tramiteAduanero?.aduana ?? ADUANAS_COMUNES[0],
+    props.expediente.tramite_aduanero?.aduana ?? ADUANAS_COMUNES[0],
   );
   const [tipoDoc, setTipoDoc] = createSignal<TipoDocumentoAduana>(
-    () =>
-      props.envio.tramiteAduanero?.tipoDocumento ??
-      (props.envio.tipoOperacion === "Exportacion" ? "DEX" : "DIM"),
+    props.expediente.tramite_aduanero?.tipo_documento ??
+      (props.expediente.envio.tipo_operacion === "Exportacion" ? "DEX" : "DIM"),
   );
   const [nroDoc, setNroDoc] = createSignal(
-    () => props.envio.tramiteAduanero?.nroDocumento ?? "",
+    props.expediente.tramite_aduanero?.nro_documento ?? "",
   );
-  const [canal, setCanal] = createSignal<ActiveCanal>(
-    () => props.envio.tramiteAduanero?.canal ?? "Pendiente",
+  const [canal, setCanal] = createSignal<CanalAduana>(
+    props.expediente.tramite_aduanero?.canal ?? "Pendiente",
   );
   const [estadoTramite, setEstadoTramite] = createSignal<EstadoTramiteAduana>(
-    () => props.envio.tramiteAduanero?.estado ?? "En Transito Aduanero",
+    props.expediente.tramite_aduanero?.estado ?? "En Transito Aduanero",
   );
   const [archivoFile, setArchivoFile] = createSignal<File | null>(null);
   const [archivoNombre, setArchivoNombre] = createSignal<string | null>(
-    () => props.envio.tramiteAduanero?.archivoNombre ?? null,
+    filenameFromPath(props.expediente.tramite_aduanero?.ruta_archivo),
   );
   const [saving, setSaving] = createSignal(false);
+  const [downloading, setDownloading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
   createEffect(
-    () => props.envio.tramiteAduanero,
+    () => props.expediente.tramite_aduanero,
     (t) => {
       if (!t) return;
       setAduana(t.aduana);
-      setTipoDoc(t.tipoDocumento);
-      setNroDoc(t.nroDocumento);
+      setTipoDoc(t.tipo_documento);
+      setNroDoc(t.nro_documento);
       setCanal(t.canal);
       setEstadoTramite(t.estado);
-      setArchivoNombre(t.archivoNombre);
+      setArchivoNombre(filenameFromPath(t.ruta_archivo));
     },
   );
 
   // Regla de disponibilidad por estado del envío en el expediente aduanero
   const blockedPreTransit = createMemo(() =>
-    ["Registrado", "VerificadoOrigen", "EnPausa"].includes(props.envio.estado),
+    ["Registrado", "VerificadoOrigen", "EnPausa"].includes(
+      props.expediente.envio.estado,
+    ),
   );
 
   const readOnlyPostCustoms = createMemo(() =>
@@ -78,7 +87,7 @@ export default function TabAduana(props: Props) {
       "Cuarentena",
       "EntregadoPOD",
       "Cancelado",
-    ].includes(props.envio.estado),
+    ].includes(props.expediente.envio.estado),
   );
 
   const editable = createMemo(
@@ -86,16 +95,66 @@ export default function TabAduana(props: Props) {
   );
 
   const demoraAlerta = createMemo(() => {
-    const t = props.envio.tramiteAduanero;
+    const t = props.expediente.tramite_aduanero;
     if (!t || t.estado === "Liberado / Levante") return null;
-    if ((t.canal === "Rojo" || t.estado === "Observado") && t.horasEnTramite > 48) {
-      return `Demora crítica en aduana: ${t.horasEnTramite} horas en Canal ${t.canal} / ${t.estado} (umbral > 48 h).`;
+    const ingresoMs = new Date(t.fecha_ingreso).getTime();
+    if (Number.isNaN(ingresoMs)) return null;
+    const horasEnTramite = Math.max(
+      0,
+      Math.floor((Date.now() - ingresoMs) / 3_600_000),
+    );
+    if ((t.canal === "Rojo" || t.estado === "Observado") && horasEnTramite > 48) {
+      return `Demora crítica en aduana: ${horasEnTramite} horas en Canal ${t.canal} / ${t.estado} (umbral > 48 h).`;
     }
-    if (t.canal === "Amarillo" && t.horasEnTramite > 24) {
-      return `Demora en aforo documental: ${t.horasEnTramite} horas en Canal Amarillo (umbral > 24 h).`;
+    if (t.canal === "Amarillo" && horasEnTramite > 24) {
+      return `Demora en aforo documental: ${horasEnTramite} horas en Canal Amarillo (umbral > 24 h).`;
     }
     return null;
   });
+
+  const handleViewLevante = async () => {
+    const t = props.expediente.tramite_aduanero;
+    if (!t || !t.ruta_archivo) return;
+    setDownloading(true);
+    try {
+      await verArchivo(
+        "aduana",
+        t.id_tramite,
+        filenameFromPath(t.ruta_archivo) ?? `${t.tipo_documento}-${t.nro_documento}.pdf`,
+      );
+    } catch (err) {
+      notify(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo abrir el documento aduanero.",
+        "error",
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleDownloadLevante = async () => {
+    const t = props.expediente.tramite_aduanero;
+    if (!t || !t.ruta_archivo) return;
+    setDownloading(true);
+    try {
+      await descargarArchivo(
+        "aduana",
+        t.id_tramite,
+        filenameFromPath(t.ruta_archivo) ?? `${t.tipo_documento}-${t.nro_documento}.pdf`,
+      );
+    } catch (err) {
+      notify(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo descargar el documento aduanero.",
+        "error",
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const handleSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -120,21 +179,20 @@ export default function TabAduana(props: Props) {
 
     setSaving(true);
     try {
-      const updated = await dataMiddleware.envios.guardarAduana(props.envio.id, {
+      await api.envios.guardarAduana(props.expediente.envio.id_envio, {
         aduana: aduana(),
         tipo_documento: tipoDoc(),
         nro_documento: nroDoc().trim(),
         canal: canal(),
         estado: estadoTramite(),
-        archivoFile: archivoFile(),
-        archivoNombre: archivoNombre(),
+        archivo_pdf: archivoFile(),
       });
-      props.onUpdated(updated);
+      await props.onReload();
       setArchivoFile(null);
       notify("Expediente aduanero actualizado correctamente.", "primary");
     } catch (err) {
       setError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo guardar el trámite aduanero.",
       );
@@ -153,7 +211,7 @@ export default function TabAduana(props: Props) {
         >
           <div class="small-text" style={{ opacity: "0.82" }}>
             El envío aún no ha iniciado su viaje internacional (estado actual:{" "}
-            {props.envio.estado}). Una vez asignado e iniciado el viaje en{" "}
+            {props.expediente.envio.estado}). Una vez asignado e iniciado el viaje en{" "}
             <a href="/viajes" class="primary-text bold">
               Viajes
             </a>
@@ -173,7 +231,7 @@ export default function TabAduana(props: Props) {
         )}
       </Show>
 
-      <Show when={readOnlyPostCustoms() && props.envio.tramiteAduanero}>
+      <Show when={readOnlyPostCustoms() && props.expediente.tramite_aduanero}>
         <AlertBanner
           tone="primary"
           icon="verified"
@@ -189,14 +247,38 @@ export default function TabAduana(props: Props) {
         <div class="row small-space" style={{ "margin-block-end": "0.85rem" }}>
           <div class="max">
             <h6 class="no-margin bold">Ficha de trámite aduanero</h6>
-            <Show when={props.envio.tramiteAduanero}>
+            <Show when={props.expediente.tramite_aduanero}>
               {(t) => (
                 <div class="small-text" style={{ opacity: "0.75" }}>
-                  Fecha de ingreso automática: {formatDateTime(t().fechaIngreso)}
+                  Fecha de ingreso automática: {formatDateTime(t().fecha_ingreso)}
                 </div>
               )}
             </Show>
           </div>
+          <Show when={props.expediente.tramite_aduanero?.ruta_archivo}>
+            <div class="row small-space">
+              <button
+                type="button"
+                class="primary small small-round no-margin"
+                disabled={downloading()}
+                onClick={() => void handleViewLevante()}
+              >
+                <i>visibility</i>
+                <span>Ver PDF</span>
+              </button>
+              <button
+                type="button"
+                class="border small small-round no-margin"
+                disabled={downloading()}
+                onClick={() => void handleDownloadLevante()}
+              >
+                <i>download</i>
+                <span>
+                  {downloading() ? "Cargando..." : "Descargar"}
+                </span>
+              </button>
+            </div>
+          </Show>
         </div>
 
         <form class="lc-form-stack" onSubmit={(e) => void handleSubmit(e)}>
@@ -233,13 +315,9 @@ export default function TabAduana(props: Props) {
                   <option value="DIM">
                     Declaración de Mercancías de Importación (DIM)
                   </option>
-                  <option value="DAM">
-                    Declaración Anticipada de Mercancías (DAM)
-                  </option>
                   <option value="DEX">
                     Declaración de Exportación (DEX)
                   </option>
-                  <option value="PRM">Permiso / Manifiesto (PRM)</option>
                 </select>
                 <label for="aduana-tipo-doc" class="active">
                   Tipo de documento *
@@ -278,7 +356,7 @@ export default function TabAduana(props: Props) {
                   disabled={!editable()}
                   value={canal()}
                   onChange={(e) =>
-                    setCanal(e.currentTarget.value as ActiveCanal)
+                    setCanal(e.currentTarget.value as CanalAduana)
                   }
                 >
                   <option value="Pendiente">Pendiente (sin sorteo)</option>

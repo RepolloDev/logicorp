@@ -1,5 +1,13 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
-import type { EnvioStatus, Geocerca, Ruta, ViajeResumen } from "@data/types";
+import type {
+  ClienteViaje,
+  EstadoEnvio,
+  Geocerca,
+  Ruta,
+  RutaCliente,
+  ViajeResumen,
+} from "@api/index";
+import { formatShortDateTime } from "@lib/format";
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
@@ -11,16 +19,19 @@ import {
   type MapMarkerAction,
 } from "@lib/map/index";
 
+export type RutaMapa = Ruta | RutaCliente;
+export type ViajeMapa = ViajeResumen | ClienteViaje;
+
 export interface LogisticsLiveMapProps {
   id: string;
   title?: string;
   subtitle?: string;
   height?: string;
-  rutas: Ruta[];
+  rutas: RutaMapa[];
   geocercas: Geocerca[];
-  viajes: ViajeResumen[];
-  fallbackRuta?: Ruta | null;
-  envioEstado?: EnvioStatus;
+  viajes: ViajeMapa[];
+  fallbackRuta?: RutaMapa | null;
+  envioEstado?: EstadoEnvio;
   showTripPopupActions?: boolean;
   /** Modo selector interactivo de nodos para edición/creación de rutas */
   interactiveNodePick?: boolean;
@@ -64,14 +75,18 @@ interface MapSnapshot {
   focusPoint: { lng: number; lat: number } | null;
 }
 
-const checkpointIconMap: Record<Geocerca["tipo"], string> = {
+const checkpointIconMap: Record<Geocerca["tipo_zona"], string> = {
   Puerto: "anchor",
   Frontera: "gavel",
   Almacen: "warehouse",
   Control: "location_on",
 };
 
-function isEnvioAtDestination(estado?: EnvioStatus): boolean {
+function getRutaCoords(ruta: RutaMapa): LngLatTuple[] {
+  return (ruta.puntos_ruta_json ?? []).map((p) => [p.lng, p.lat] as LngLatTuple);
+}
+
+function isEnvioAtDestination(estado?: EstadoEnvio): boolean {
   return (
     estado === "EnAlmacen" ||
     estado === "Cuarentena" ||
@@ -109,21 +124,21 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
       const geofences: MapGeofence[] = [
         {
           id: focusGeo.codigo || "geo-preview",
-          label: focusGeo.nombre || "Punto GPS",
-          lng: focusGeo.lng,
-          lat: focusGeo.lat,
-          radiusMeters: Math.max(100, focusGeo.radioMetros),
-          color: focusGeo.tipo === "Frontera" ? "#9e6262" : "#1b6d3c",
+          label: focusGeo.nombre_zona || "Punto GPS",
+          lng: focusGeo.longitud_centro,
+          lat: focusGeo.latitud_centro,
+          radiusMeters: Math.max(100, focusGeo.radio_metros),
+          color: focusGeo.tipo_zona === "Frontera" ? "#9e6262" : "#1b6d3c",
         },
       ];
       const markers: MapMarker[] = [
         {
           id: `geo-${focusGeo.codigo || "preview"}`,
-          lng: focusGeo.lng,
-          lat: focusGeo.lat,
-          label: focusGeo.nombre || focusGeo.codigo || "Punto GPS",
-          description: `${focusGeo.tipo} · ${focusGeo.ciudadPais || `${focusGeo.lat.toFixed(4)}, ${focusGeo.lng.toFixed(4)}`} · Radio ${focusGeo.radioMetros.toLocaleString("en-US")} m`,
-          icon: checkpointIconMap[focusGeo.tipo],
+          lng: focusGeo.longitud_centro,
+          lat: focusGeo.latitud_centro,
+          label: focusGeo.nombre_zona || focusGeo.codigo || "Punto GPS",
+          description: `${focusGeo.tipo_zona} · ${focusGeo.ciudad_pais || `${focusGeo.latitud_centro.toFixed(4)}, ${focusGeo.longitud_centro.toFixed(4)}`} · Radio ${focusGeo.radio_metros.toLocaleString("en-US")} m`,
+          icon: checkpointIconMap[focusGeo.tipo_zona],
           size: "lg",
           color: "#1b6d3c",
           pulse: true,
@@ -133,20 +148,20 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
         geofences,
         markers,
         routeTasks: [],
-        focusPoint: { lng: focusGeo.lng, lat: focusGeo.lat },
+        focusPoint: { lng: focusGeo.longitud_centro, lat: focusGeo.latitud_centro },
       };
     }
 
-    const rutasPorId = new Map(rutas.map((r) => [r.id, r]));
+    const rutasPorId = new Map(rutas.map((r) => [r.id_ruta, r]));
 
     const focusedCodes = new Set<string>();
     if (!interactiveNodePick) {
       if (fallbackRuta) {
-        for (const c of fallbackRuta.nodosCodigos) focusedCodes.add(c);
+        for (const c of fallbackRuta.nodos_codigos) focusedCodes.add(c);
       } else if (viajes.length === 1 && !showTripPopupActions) {
-        const r = rutasPorId.get(viajes[0].rutaId);
+        const r = rutasPorId.get(viajes[0].id_ruta);
         if (r) {
-          for (const c of r.nodosCodigos) focusedCodes.add(c);
+          for (const c of r.nodos_codigos) focusedCodes.add(c);
         }
       }
     }
@@ -162,27 +177,27 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
     const geofences: MapGeofence[] = visibleGeos
       .filter(
         (f) =>
-          f.tipo === "Frontera" ||
-          f.tipo === "Almacen" ||
+          f.tipo_zona === "Frontera" ||
+          f.tipo_zona === "Almacen" ||
           (interactiveNodePick && selectedIndexMap.has(f.codigo)),
       )
       .map((f) => ({
         id: f.codigo,
-        label: f.nombre,
-        lng: f.lng,
-        lat: f.lat,
-        radiusMeters: f.radioMetros,
+        label: f.nombre_zona,
+        lng: f.longitud_centro,
+        lat: f.latitud_centro,
+        radiusMeters: f.radio_metros,
         color:
           interactiveNodePick && selectedIndexMap.has(f.codigo)
             ? "#1b6d3c"
-            : f.tipo === "Frontera"
+            : f.tipo_zona === "Frontera"
               ? "#9e6262"
               : "#5a7362",
       }));
 
     const previewOrderMap = new Map<string, number>();
     if (routePreview && fallbackRuta) {
-      fallbackRuta.nodosCodigos.forEach((code, idx) =>
+      fallbackRuta.nodos_codigos.forEach((code, idx) =>
         previewOrderMap.set(code, idx),
       );
     }
@@ -192,13 +207,13 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
       const isSelected = interactiveNodePick && selIdx !== undefined;
       const previewIdx = previewOrderMap.get(f.codigo);
       const isHighlightedPoint =
-        routePreview && !fallbackRuta && highlightGeoNames.has(f.nombre);
+        routePreview && !fallbackRuta && highlightGeoNames.has(f.nombre_zona);
       const isPreviewEndpoint =
         (routePreview &&
           fallbackRuta !== null &&
           previewIdx !== undefined &&
           (previewIdx === 0 ||
-            previewIdx === fallbackRuta.nodosCodigos.length - 1)) ||
+            previewIdx === fallbackRuta.nodos_codigos.length - 1)) ||
         isHighlightedPoint;
 
       let roleTag = "";
@@ -213,7 +228,7 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
         roleTag =
           previewIdx === 0
             ? " · Origen"
-            : previewIdx === fallbackRuta.nodosCodigos.length - 1
+            : previewIdx === fallbackRuta.nodos_codigos.length - 1
               ? " · Destino"
               : ` · Nodo #${previewIdx + 1}`;
       } else if (isHighlightedPoint) {
@@ -222,20 +237,20 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
 
       return {
         id: `geo-${f.codigo}`,
-        lng: f.lng,
-        lat: f.lat,
-        label: `${f.nombre}${roleTag}`,
+        lng: f.longitud_centro,
+        lat: f.latitud_centro,
+        label: `${f.nombre_zona}${roleTag}`,
         description: interactiveNodePick
-          ? `${f.codigo} · ${f.tipo} · ${f.ciudadPais} (clic para ${isSelected ? "quitar" : "agregar"})`
-          : `${f.codigo} · ${f.tipo} · ${f.ciudadPais}`,
-        icon: checkpointIconMap[f.tipo],
+          ? `${f.codigo} · ${f.tipo_zona} · ${f.ciudad_pais} (clic para ${isSelected ? "quitar" : "agregar"})`
+          : `${f.codigo} · ${f.tipo_zona} · ${f.ciudad_pais}`,
+        icon: checkpointIconMap[f.tipo_zona],
         size: isSelected || isPreviewEndpoint ? "md" : "sm",
         color:
           isSelected || isPreviewEndpoint
             ? "#1b6d3c"
-            : f.tipo === "Frontera"
+            : f.tipo_zona === "Frontera"
               ? "#8c5a5a"
-              : f.tipo === "Control"
+              : f.tipo_zona === "Control"
                 ? "#7b877e"
                 : "#637367",
         pulse:
@@ -246,17 +261,18 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
       };
     });
 
-    // Si en routePreview faltan geocercas cargadas para algunos nodos, genera marcadores desde las coordenadas de la ruta
+    // Si en routePreview faltan geocercas cargadas para algunos nodos, genera marcadores desde los puntos de la ruta
+    const fallbackCoords = fallbackRuta ? getRutaCoords(fallbackRuta) : [];
     if (
       routePreview &&
       fallbackRuta &&
       checkpointMarkers.length === 0 &&
-      fallbackRuta.coordenadas.length >= 2
+      fallbackCoords.length >= 2
     ) {
-      fallbackRuta.coordenadas.forEach(([lng, lat], idx) => {
-        const code = fallbackRuta.nodosCodigos[idx] ?? `NODO-${idx + 1}`;
+      fallbackCoords.forEach(([lng, lat], idx) => {
+        const code = fallbackRuta.nodos_codigos[idx] ?? `NODO-${idx + 1}`;
         const isFirst = idx === 0;
-        const isLast = idx === fallbackRuta.coordenadas.length - 1;
+        const isLast = idx === fallbackCoords.length - 1;
         checkpointMarkers.push({
           id: `preview-node-${code}-${idx}`,
           lng,
@@ -279,31 +295,36 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
     const routeTasks: RouteTaskDescriptor[] = [];
 
     for (const v of viajes) {
-      const ruta = rutasPorId.get(v.rutaId);
+      const ruta = rutasPorId.get(v.id_ruta);
+      const rutaCoords = ruta ? getRutaCoords(ruta) : [];
+      const hasLastPos = v.ultima_latitud !== null && v.ultima_longitud !== null;
       let lngLat: LngLatTuple | null = null;
-      let statusDesc = v.rutaNombre;
+      let statusDesc = v.ruta_nombre;
       let pulse = false;
 
-      if (v.estado === "En Ruta" && v.ultimaPosicion) {
-        lngLat = [v.ultimaPosicion.lng, v.ultimaPosicion.lat];
-        statusDesc = `${v.rutaNombre} · ${v.ultimaPosicion.velocidadKmh} km/h (${v.ultimaPosicion.actualizadoHace})`;
+      if (v.estado === "En Ruta" && hasLastPos) {
+        lngLat = [v.ultima_longitud!, v.ultima_latitud!];
+        const vel = v.ultima_velocidad_kmh ?? 0;
+        const updatedLabel = v.ultima_marca_tiempo
+          ? formatShortDateTime(v.ultima_marca_tiempo)
+          : "reciente";
+        statusDesc = `${v.ruta_nombre} · ${vel} km/h (${updatedLabel})`;
         pulse = true;
-      } else if (ruta && ruta.coordenadas.length >= 2) {
+      } else if (ruta && rutaCoords.length >= 2) {
         const atEnd = v.estado === "Finalizado";
-        lngLat = atEnd
-          ? ruta.coordenadas[ruta.coordenadas.length - 1]
-          : ruta.coordenadas[0];
+        lngLat = atEnd ? rutaCoords[rutaCoords.length - 1] : rutaCoords[0];
         statusDesc = atEnd
-          ? `${v.rutaNombre} · Finalizado en destino`
-          : `${v.rutaNombre} · ${v.estado} en origen`;
+          ? `${v.ruta_nombre} · Finalizado en destino`
+          : `${v.ruta_nombre} · ${v.estado} en origen`;
       }
 
       if (lngLat) {
+        const hasCarga = "carga_kg" in v && "capacidad_kg" in v;
         truckMarkers.push({
           id: v.codigo,
           lng: lngLat[0],
           lat: lngLat[1],
-          label: `${v.codigo} · ${v.camionPlaca}`,
+          label: `${v.codigo} · ${v.camion_placa}`,
           description: statusDesc,
           icon: v.estado === "Finalizado" ? "check_circle" : "local_shipping",
           size: "lg",
@@ -322,52 +343,50 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
                   label: "Viajes",
                   icon: "route",
                   variant: "border",
-                  href: `/viajes/${v.id}`,
+                  href: `/viajes/${v.id_viaje}`,
                 },
               ]
             : undefined,
           meta: {
             codigo: v.codigo,
-            ruta: `${v.rutaCodigo} (${v.rutaNombre})`,
-            camion: v.camionPlaca,
-            conductor: v.conductorNombre,
-            documentos: `${v.nroCrt} / ${v.nroMicDta}`,
-            carga: `${v.cargaKg.toLocaleString("en-US")} / ${v.capacidadKg.toLocaleString("en-US")} kg (${v.modalidad})`,
-            velocidad: v.ultimaPosicion
-              ? `${v.ultimaPosicion.velocidadKmh} km/h`
-              : "0 km/h",
-            actualizado: v.ultimaPosicion?.actualizadoHace ?? v.estado,
+            ruta: `${v.ruta_codigo} (${v.ruta_nombre})`,
+            camion: v.camion_placa,
+            conductor: v.conductor_nombre,
+            documentos: `${v.nro_crt} / ${v.nro_mic_dta}`,
+            carga: hasCarga
+              ? `${v.carga_kg.toLocaleString("en-US")} / ${v.capacidad_kg.toLocaleString("en-US")} kg (${v.modalidad})`
+              : v.modalidad,
+            velocidad: `${v.ultima_velocidad_kmh ?? 0} km/h`,
+            actualizado: v.ultima_marca_tiempo
+              ? formatShortDateTime(v.ultima_marca_tiempo)
+              : v.estado,
           },
         });
       }
 
-      if (ruta && ruta.coordenadas.length >= 2) {
+      if (ruta && rutaCoords.length >= 2) {
         const pos: LngLatTuple =
-          v.estado === "En Ruta" && v.ultimaPosicion
-            ? [v.ultimaPosicion.lng, v.ultimaPosicion.lat]
+          v.estado === "En Ruta" && hasLastPos
+            ? [v.ultima_longitud!, v.ultima_latitud!]
             : v.estado === "Finalizado"
-              ? ruta.coordenadas[ruta.coordenadas.length - 1]
-              : ruta.coordenadas[0];
+              ? rutaCoords[rutaCoords.length - 1]
+              : rutaCoords[0];
 
         routeTasks.push({
           routeId: `live-${v.codigo}`,
           tripCode: v.codigo,
           position: pos,
-          waypoints: ruta.coordenadas,
+          waypoints: rutaCoords,
           label: `Ruta ${v.codigo}`,
         });
       }
     }
 
-    if (
-      viajes.length === 0 &&
-      fallbackRuta &&
-      fallbackRuta.coordenadas.length >= 2
-    ) {
+    if (viajes.length === 0 && fallbackRuta && fallbackCoords.length >= 2) {
       const atDest = isEnvioAtDestination(envioEstado);
       const coord = atDest
-        ? fallbackRuta.coordenadas[fallbackRuta.coordenadas.length - 1]
-        : fallbackRuta.coordenadas[0];
+        ? fallbackCoords[fallbackCoords.length - 1]
+        : fallbackCoords[0];
 
       if (!interactiveNodePick && !routePreview) {
         truckMarkers.push({
@@ -390,8 +409,8 @@ export default function LogisticsLiveMap(props: LogisticsLiveMapProps) {
       routeTasks.push({
         routeId: `corridor-${fallbackRuta.codigo || "preview"}`,
         isCorridor: true,
-        position: fallbackRuta.coordenadas[0],
-        waypoints: fallbackRuta.coordenadas,
+        position: fallbackCoords[0],
+        waypoints: fallbackCoords,
         label: fallbackRuta.nombre || "Corredor",
       });
     }

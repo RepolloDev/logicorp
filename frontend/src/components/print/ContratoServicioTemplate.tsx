@@ -1,23 +1,23 @@
 import type {
-  ClienteResumen,
-  Modality,
+  Cliente,
+  ModalidadCarga,
   Ruta,
   TipoOperacion,
-} from "@data/types";
+} from "@api/index";
 import { formatKg, formatShortDateTime, formatUsd } from "@lib/format";
 
 export interface ContratoTemplateData {
-  codigoSolicitud: string;
-  clienteNombre: string;
-  cliente: ClienteResumen | null;
+  codigo_solicitud: string;
+  cliente_nombre: string;
+  cliente: Cliente | null;
   ruta: Ruta | null;
-  rutaCodigoFallback: string;
-  tipoOperacion: TipoOperacion;
-  modalidad: Modality;
-  pesoKg: number;
-  bultos: number;
-  ppiUsd: number;
-  notasAcuerdo: string;
+  ruta_codigo_fallback: string;
+  tipo_operacion: TipoOperacion;
+  modalidad: ModalidadCarga;
+  peso_kg: number;
+  cantidad_bultos: number;
+  ppi_usd: number;
+  notas_acuerdo: string;
 }
 
 export default function ContratoServicioTemplate(props: {
@@ -37,11 +37,11 @@ export default function ContratoServicioTemplate(props: {
       : "Carga compartida consolidada (LCL)";
 
   const operacionTexto = () =>
-    props.data.tipoOperacion === "Importacion"
+    props.data.tipo_operacion === "Importacion"
       ? "Importación"
       : "Exportación";
 
-  const contratoCodigo = () => `CTR-${props.data.codigoSolicitud}`;
+  const contratoCodigo = () => `CTR-${props.data.codigo_solicitud}`;
 
   return (
     <div class="lc-contract-sheet">
@@ -93,7 +93,7 @@ export default function ContratoServicioTemplate(props: {
           <div class="lc-contract-meta-row">
             <span class="lc-contract-meta-label">Solicitud Ref.:</span>
             <span class="lc-contract-meta-val">
-              {props.data.codigoSolicitud}
+              {props.data.codigo_solicitud}
             </span>
           </div>
           <div class="lc-contract-meta-row">
@@ -125,10 +125,10 @@ export default function ContratoServicioTemplate(props: {
         con NIT <strong>1029384756</strong> (en adelante{" "}
         <em>EL PRESTADOR</em>), y por otra parte,{" "}
         <strong>
-          {props.data.cliente?.razonSocial ?? props.data.clienteNombre}
+          {props.data.cliente?.razon_social ?? props.data.cliente_nombre}
         </strong>
         , con documento tributario NIT/RUT{" "}
-        <strong>{props.data.cliente?.nitRut ?? "en trámite"}</strong> (en
+        <strong>{props.data.cliente?.nit_rut ?? "en trámite"}</strong> (en
         adelante <em>EL CLIENTE</em>), al tenor de las cláusulas siguientes:
       </p>
 
@@ -162,11 +162,11 @@ export default function ContratoServicioTemplate(props: {
             </div>
             <div>
               <strong>Razón Social:</strong>{" "}
-              {props.data.cliente?.razonSocial ?? props.data.clienteNombre}
+              {props.data.cliente?.razon_social ?? props.data.cliente_nombre}
             </div>
             <div>
               <strong>NIT / RUT:</strong>{" "}
-              {props.data.cliente?.nitRut ?? "Por confirmar"}
+              {props.data.cliente?.nit_rut ?? "Por confirmar"}
             </div>
             <div>
               <strong>Dirección:</strong>{" "}
@@ -174,7 +174,7 @@ export default function ContratoServicioTemplate(props: {
             </div>
             <div>
               <strong>Contacto:</strong> {props.data.cliente?.telefono ?? "-"} ·{" "}
-              {props.data.cliente?.correoContacto ?? "-"}
+              {props.data.cliente?.correo_contacto ?? "-"}
             </div>
           </div>
         </div>
@@ -198,13 +198,13 @@ export default function ContratoServicioTemplate(props: {
                 <strong>
                   {props.data.ruta
                     ? `${props.data.ruta.codigo} · ${props.data.ruta.nombre}`
-                    : props.data.rutaCodigoFallback}
+                    : props.data.ruta_codigo_fallback}
                 </strong>
                 {props.data.ruta && (
                   <div style={{ "font-size": "7.8pt", color: "#4b554e" }}>
                     Origen: {props.data.ruta.origen} · Destino:{" "}
                     {props.data.ruta.destino} · Distancia referencial:{" "}
-                    {Math.round(props.data.ruta.distanciaKm)} km
+                    {Math.round(props.data.ruta.distancia_km)} km
                   </div>
                 )}
               </td>
@@ -217,9 +217,9 @@ export default function ContratoServicioTemplate(props: {
             </tr>
             <tr>
               <th>Peso bruto declarado</th>
-              <td>{formatKg(props.data.pesoKg, true)} kg</td>
+              <td>{formatKg(props.data.peso_kg, true)} kg</td>
               <th>Cantidad de bultos</th>
-              <td>{props.data.bultos} unidades</td>
+              <td>{props.data.cantidad_bultos} unidades</td>
             </tr>
           </tbody>
         </table>
@@ -249,10 +249,10 @@ export default function ContratoServicioTemplate(props: {
             <tr>
               <td>
                 Flete internacional de carga ({props.data.modalidad}) y gestión
-                operativa en ruta {props.data.ruta?.codigo ?? props.data.rutaCodigoFallback}
+                operativa en ruta {props.data.ruta?.codigo ?? props.data.ruta_codigo_fallback}
               </td>
               <td style={{ "text-align": "right", "font-weight": "700" }}>
-                {formatUsd(props.data.ppiUsd)}
+                {formatUsd(props.data.ppi_usd)}
               </td>
             </tr>
           </tbody>
@@ -285,7 +285,7 @@ export default function ContratoServicioTemplate(props: {
         </p>
         <div class="lc-contract-notes-box">
           <strong>Observaciones del acuerdo:</strong>{" "}
-          {props.data.notasAcuerdo.trim() ||
+          {props.data.notas_acuerdo.trim() ||
             "Sin observaciones particulares adicionales."}
         </div>
       </section>
@@ -311,7 +311,7 @@ export default function ContratoServicioTemplate(props: {
           <div class="lc-contract-sign-space" />
           <div class="lc-contract-sign-line">
             <div style={{ "font-weight": "700", color: "#132118" }}>
-              {props.data.cliente?.razonSocial ?? props.data.clienteNombre}
+              {props.data.cliente?.razon_social ?? props.data.cliente_nombre}
             </div>
             <div style={{ color: "#4b554e" }}>
               Firma y Sello · Representante Autorizado
@@ -320,7 +320,7 @@ export default function ContratoServicioTemplate(props: {
               Aclaración / C.I.: ______________________
             </div>
             <div style={{ color: "#647067" }}>
-              NIT / RUT {props.data.cliente?.nitRut ?? "Por confirmar"}
+              NIT / RUT {props.data.cliente?.nit_rut ?? "Por confirmar"}
             </div>
           </div>
         </div>

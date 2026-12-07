@@ -1,5 +1,5 @@
 import { createMemo, Show } from "solid-js";
-import type { UserRole } from "@data/types";
+import type { RolUsuario } from "@api/index";
 import {
   type CatalogDrawerKind,
   catalogDrawerStore,
@@ -12,12 +12,15 @@ interface Props {
   label: string;
   icon?: string;
   variant?: "primary" | "border";
-  roles: UserRole[];
+  roles: RolUsuario[];
 }
 
 export default function CatalogCreateButton(props: Props) {
   const user = useState(sessionStore);
-  const canCreate = createMemo(() => props.roles.includes(user().rol));
+  const canCreate = createMemo(() => {
+    const rol = user()?.rol;
+    return rol !== undefined && props.roles.includes(rol);
+  });
 
   return (
     <Show when={canCreate()}>

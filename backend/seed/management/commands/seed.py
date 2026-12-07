@@ -79,11 +79,18 @@ class Command(BaseCommand):
             default=CLAVE_DEMO_DEFAULT,
             help=f"Contraseña común para las cuentas demo (por defecto: {CLAVE_DEMO_DEFAULT}).",
         )
+        parser.add_argument(
+            "--seed",
+            type=int,
+            default=2026,
+            help="Semilla numérica determinista para Faker/random (por defecto: 2026).",
+        )
 
     def handle(self, *args, **options) -> None:
         reset: bool = options["reset"]
         solo_usuarios: bool = options["solo_usuarios"]
         clave: str = options["clave"]
+        seed_num: int = options["seed"]
 
         if solo_usuarios:
             with transaction.atomic():
@@ -112,11 +119,11 @@ class Command(BaseCommand):
                 self.stdout.write("Limpiando tablas de logicorp y reiniciando secuencias...")
                 _limpiar_base_de_datos()
 
-            self.stdout.write("Poblando catálogos maestros y usuarios...")
-            catalogos = poblar_catalogos(clave_demo=clave)
+            self.stdout.write(f"Poblando catálogos maestros y usuarios (seed={seed_num})...")
+            catalogos = poblar_catalogos(clave_demo=clave, seed=seed_num)
 
             self.stdout.write("Poblando flujo operativo completo (todos los estados y casos)...")
-            poblar_operaciones(catalogos)
+            poblar_operaciones(catalogos, seed=seed_num)
 
             self.stdout.write("Verificando invariantes, cobertura de estados y las 9 vistas SQL...")
             resumen = verificar_consistencia_bd()

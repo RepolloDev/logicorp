@@ -1,17 +1,6 @@
 ---
 import ClienteTableroView from "@components/cliente/ClienteTableroView";
-import { dataMiddleware } from "@data/index";
 import ClienteLayout from "@layouts/ClienteLayout.astro";
-
-const [perfil, solicitudes, envios, viajesCliente, rutas, geocercas] =
-  await Promise.all([
-    dataMiddleware.cliente.perfil(),
-    dataMiddleware.cliente.solicitudes(),
-    dataMiddleware.cliente.envios(),
-    dataMiddleware.cliente.viajesActivos(),
-    dataMiddleware.rutas.list(),
-    dataMiddleware.rutas.geocercas(),
-  ]);
 ---
 
 <ClienteLayout title="Tablero" pageTitle="Mi Tablero de Envíos">
@@ -24,13 +13,5 @@ const [perfil, solicitudes, envios, viajesCliente, rutas, geocercas] =
     <span>Nueva solicitud</span>
   </a>
 
-  <ClienteTableroView
-    client:load
-    perfil={perfil}
-    solicitudes={solicitudes}
-    envios={envios}
-    viajesCliente={viajesCliente}
-    rutas={rutas}
-    geocercas={geocercas}
-  />
+  <ClienteTableroView client:load />
 </ClienteLayout>

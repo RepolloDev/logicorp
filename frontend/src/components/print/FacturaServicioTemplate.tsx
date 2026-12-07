@@ -1,27 +1,36 @@
 import { For, Show } from "solid-js";
-import type { EnvioDetalle } from "@data/types";
+import type { Cliente, EnvioExpediente } from "@api/index";
 import { formatKg, formatShortDateTime, formatUsd } from "@lib/format";
 
 export default function FacturaServicioTemplate(props: {
-  envio: EnvioDetalle;
+  expediente: EnvioExpediente;
+  cliente?: Cliente | null;
 }) {
+  const envio = () => props.expediente.envio;
+  const factura = () => props.expediente.factura;
+  const podMov = () =>
+    props.expediente.movimientos_almacen.find(
+      (m) => m.tipo_movimiento === "Check-out POD",
+    ) ?? null;
+
   const numeroFactura = () =>
-    props.envio.factura.numeroFactura ?? `FAC-${props.envio.codigo}`;
+    factura()?.numero_factura ?? `FAC-${envio().codigo_seguimiento}`;
+
+  const estadoCobro = () => factura()?.estado_cobro ?? "Preliminar";
 
   const operacionTexto = () =>
-    props.envio.tipoOperacion === "Importacion"
-      ? "Importación"
-      : "Exportación";
+    envio().tipo_operacion === "Importacion" ? "Importación" : "Exportación";
 
   // Solo gastos facturables al cliente; costos internos (PI y gastos no facturables) nunca figuran.
   const gastosFacturables = () =>
-    props.envio.gastos.filter((g) => g.esFacturableCliente);
+    props.expediente.gastos.filter((g) => g.es_facturable_cliente);
+
+  const precioAcordado = () => Number(factura()?.precio_acordado_usd ?? 0);
 
   const subtotalImprevistos = () =>
-    gastosFacturables().reduce((sum, g) => sum + g.montoUsd, 0);
+    gastosFacturables().reduce((sum, g) => sum + Number(g.monto_usd), 0);
 
-  const totalFinal = () =>
-    props.envio.factura.precioAcordadoUsd + subtotalImprevistos();
+  const totalFinal = () => precioAcordado() + subtotalImprevistos();
 
   return (
     <div class="lc-invoice-sheet">
@@ -92,13 +101,13 @@ export default function FacturaServicioTemplate(props: {
             {numeroFactura()}
           </div>
           <div style={{ "font-size": "7.2pt", color: "#4b554e" }}>
-            Estado: <strong>{props.envio.factura.estadoCobro}</strong>
+            Estado: <strong>{estadoCobro()}</strong>
           </div>
         </div>
       </div>
 
       {/* Aviso si está anulada */}
-      <Show when={props.envio.factura.estadoCobro === "Anulada"}>
+      <Show when={estadoCobro() === "Anulada"}>
         <div
           style={{
             border: "0.0625rem solid #ba1a1a",
@@ -109,7 +118,7 @@ export default function FacturaServicioTemplate(props: {
           }}
         >
           <strong>ANULADA:</strong>{" "}
-          {props.envio.factura.motivoEstado ||
+          {factura()?.motivo_estado ||
             "Comprobante anulado sin validez de cobro."}
         </div>
       </Show>
@@ -121,10 +130,10 @@ export default function FacturaServicioTemplate(props: {
             CLIENTE
           </div>
           <div style={{ "font-weight": "700", color: "#132118" }}>
-            {props.envio.cliente?.razonSocial ?? props.envio.clienteNombre}
+            {props.cliente?.razon_social ?? envio().cliente_nombre}
           </div>
           <div style={{ color: "#4b554e" }}>
-            NIT / RUT: {props.envio.cliente?.nitRut ?? "-"}
+            NIT / RUT: {props.cliente?.nit_rut ?? "-"}
           </div>
         </div>
 
@@ -133,10 +142,10 @@ export default function FacturaServicioTemplate(props: {
             EMISIÓN Y REFERENCIA
           </div>
           <div>
-            <strong>Envío:</strong> {props.envio.codigo}
+            <strong>Envío:</strong> {envio().codigo_seguimiento}
           </div>
           <div style={{ color: "#4b554e" }}>
-            Emitida: {formatShortDateTime(props.envio.factura.fechaEmision)}
+            Emitida: {formatShortDateTime(factura()?.fecha_emision)}
           </div>
         </div>
 
@@ -145,13 +154,11 @@ export default function FacturaServicioTemplate(props: {
             RUTA Y MODALIDAD
           </div>
           <div>
-            {props.envio.ruta
-              ? `${props.envio.ruta.codigo} · ${props.envio.ruta.nombre}`
-              : props.envio.rutaCodigo}
+            {`${props.expediente.ruta.codigo} · ${props.expediente.ruta.nombre}`}
           </div>
           <div style={{ color: "#4b554e" }}>
-            {operacionTexto()} · {props.envio.modalidad} ·{" "}
-            {formatKg(props.envio.pesoKg, true)} kg ({props.envio.bultos} bultos)
+            {operacionTexto()} · {envio().modalidad} ·{" "}
+            {formatKg(envio().peso_kg, true)} kg ({envio().cantidad_bultos} bultos)
           </div>
         </div>
 
@@ -160,12 +167,12 @@ export default function FacturaServicioTemplate(props: {
             ENTREGA (POD)
           </div>
           <Show
-            when={props.envio.pod.entregado}
+            when={podMov() || envio().estado === "EntregadoPOD"}
             fallback={<div style={{ color: "#4b554e" }}>Pendiente de entrega</div>}
           >
-            <div>{props.envio.pod.receptor ?? "Confirmada"}</div>
+            <div>{podMov()?.receptor_entrega ?? "Confirmada"}</div>
             <div style={{ color: "#4b554e" }}>
-              {formatShortDateTime(props.envio.pod.fechaHora)}
+              {formatShortDateTime(podMov()?.fecha_hora)}
             </div>
           </Show>
         </div>
@@ -183,18 +190,18 @@ export default function FacturaServicioTemplate(props: {
           <tr>
             <td>
               <div style={{ "font-weight": "600" }}>
-                Flete internacional ({props.envio.modalidad}):{" "}
-                {props.envio.ruta?.codigo ?? props.envio.rutaCodigo}
+                Flete internacional ({envio().modalidad}):{" "}
+                {props.expediente.ruta.codigo}
               </div>
               <div style={{ "font-size": "7.2pt", color: "#556158" }}>
                 Tarifa acordada (PPI)
-                {props.envio.viaje
-                  ? ` · Viaje ${props.envio.viaje.codigo} (${props.envio.viaje.nroCrt})`
+                {props.expediente.viaje
+                  ? ` · Viaje ${props.expediente.viaje.codigo} (${props.expediente.viaje.nro_crt})`
                   : ""}
               </div>
             </td>
             <td style={{ "text-align": "right", "font-weight": "600" }}>
-              {formatUsd(props.envio.factura.precioAcordadoUsd)}
+              {formatUsd(precioAcordado())}
             </td>
           </tr>
 
@@ -203,7 +210,7 @@ export default function FacturaServicioTemplate(props: {
               <tr>
                 <td>
                   <div>{gasto.concepto}</div>
-                  <Show when={gasto.archivoRespaldo}>
+                  <Show when={gasto.ruta_respaldo}>
                     {(respaldo) => (
                       <div style={{ "font-size": "7.1pt", color: "#556158" }}>
                         Respaldo: {respaldo()}
@@ -212,7 +219,7 @@ export default function FacturaServicioTemplate(props: {
                   </Show>
                 </td>
                 <td style={{ "text-align": "right", "font-weight": "600" }}>
-                  {formatUsd(gasto.montoUsd)}
+                  {formatUsd(gasto.monto_usd)}
                 </td>
               </tr>
             )}
@@ -224,7 +231,7 @@ export default function FacturaServicioTemplate(props: {
       <div class="lc-invoice-totals">
         <div class="lc-invoice-total-row">
           <span style={{ color: "#4b554e" }}>Subtotal flete (PPI)</span>
-          <span>{formatUsd(props.envio.factura.precioAcordadoUsd)}</span>
+          <span>{formatUsd(precioAcordado())}</span>
         </div>
         <Show when={subtotalImprevistos() > 0}>
           <div class="lc-invoice-total-row">
@@ -239,7 +246,7 @@ export default function FacturaServicioTemplate(props: {
       </div>
 
       {/* Referencia de pago si ya fue cancelada */}
-      <Show when={props.envio.factura.estadoCobro === "Pagada"}>
+      <Show when={estadoCobro() === "Pagada"}>
         <div
           style={{
             border: "0.0625rem solid #b7d7c2",
@@ -250,8 +257,8 @@ export default function FacturaServicioTemplate(props: {
           }}
         >
           <strong>Pago confirmado</strong>
-          {props.envio.factura.referenciaPago
-            ? ` · Ref.: ${props.envio.factura.referenciaPago}`
+          {factura()?.referencia_pago
+            ? ` · Ref.: ${factura()!.referencia_pago}`
             : "."}
         </div>
       </Show>
@@ -260,7 +267,7 @@ export default function FacturaServicioTemplate(props: {
       <div class="lc-invoice-footer">
         <span>Comprobante generado dinámicamente · No requiere firma</span>
         <span>
-          {numeroFactura()} · {props.envio.codigo}
+          {numeroFactura()} · {envio().codigo_seguimiento}
         </span>
       </div>
     </div>

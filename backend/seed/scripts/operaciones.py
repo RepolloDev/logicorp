@@ -1,20 +1,27 @@
 """
-Carga operativa variada y cronológicamente consistente.
-Todas las transiciones de estado, generación de códigos (SOL/LGC/VJ/FAC),
-ocupación de bahías, cuarentenas, detección de geocercas y alertas se ejecutan
-respetando los triggers reales de PostgreSQL sin deshabilitar validaciones.
+Generador operativo determinista con Faker y máquina de estados real.
+Cada envío nace de una solicitud consolidada, respeta dirección de ruta (Importacion/Exportacion),
+atraviesa viajes reales (Programado -> En Ruta -> Finalizado) con telemetría GPS por nodos,
+trámites aduaneros coherentes (DIM/DEX) y recepción en bahías CFS del recinto de destino.
 """
 
-from datetime import timedelta
+import random
+from datetime import datetime, timedelta
 from decimal import Decimal
 
+from django.core.files.base import ContentFile
 from django.db import connection
 from django.utils import timezone
+from faker import Faker
 
 from logicorp.middleware import contexto_auditoria
 from logicorp.models import (
     Alerta,
+    BahiaTransito,
+    Camion,
     CanalAduana,
+    Cliente,
+    Conductor,
     DocumentoEnvio,
     Envio,
     EstadoCliente,
@@ -25,12 +32,14 @@ from logicorp.models import (
     EstadoViaje,
     Factura,
     GastoImprevisto,
+    Geocerca,
     HitoSeguimiento,
     ModalidadCarga,
     ModuloHito,
     MovimientoAlmacen,
     OrigenHito,
     PuntoGps,
+    Ruta,
     SeveridadAlerta,
     SolicitudServicio,
     TipoAlerta,
@@ -38,877 +47,908 @@ from logicorp.models import (
     TipoDocumentoEnvio,
     TipoMovimientoAlmacen,
     TipoOperacion,
+    TipoZonaGeocerca,
     TramiteAduanero,
     Viaje,
 )
 
-
-def _crear_envio_con_factura(
-    *,
-    cliente,
-    ruta,
-    tipo_operacion: str,
-    modalidad: str,
-    peso_kg: str,
-    bultos: int,
-    precio_usd: str,
-    costo_usd: str,
-    fecha_creacion,
-    solicitud=None,
-) -> tuple[Envio, Factura]:
-    envio = Envio.objects.create(
-        cliente=cliente,
-        solicitud=solicitud,
-        ruta=ruta,
-        tipo_operacion=tipo_operacion,
-        modalidad=modalidad,
-        peso_kg=Decimal(peso_kg),
-        cantidad_bultos=bultos,
-        fecha_creacion=fecha_creacion,
-    )
-    envio.refresh_from_db()
-    factura = Factura.objects.create(
-        envio=envio,
-        precio_acordado_usd=Decimal(precio_usd),
-        costo_interno_base_usd=Decimal(costo_usd),
-        estado_cobro=EstadoCobroFactura.PRELIMINAR,
-    )
-    return envio, factura
+# Mapa recinto CFS -> código de geocerca almacén
+RECINTO_POR_GEOCERCA = {
+    "BO-LPB-HQ": "CFS El Alto - Sede Central LogiCorp",
+    "BO-ORU-HUB": "Posta Operativa y Patio Oruro",
+    "BO-SRZ-SUC": "CFS Santa Cruz - Sucursal Parque Industrial",
+}
 
 
-def poblar_operaciones(cat: dict[str, dict]) -> dict[str, list]:
-    """Crea solicitudes, envíos, viajes, aduana, almacén, GPS, gastos, documentos y facturas."""
-    ahora = timezone.now()
-    rutas = cat["rutas"]
-    clientes = cat["clientes"]
-    usuarios = cat["usuarios"]
-    camiones = cat["camiones"]
-    conductores = cat["conductores"]
-    bahias = cat["bahias"]
+def _pdf_demo(nombre_archivo: str, titulo: str) -> ContentFile:
+    """Genera un PDF mínimo válido en almacenamiento para adjuntos del seed."""
+    texto = titulo.replace("(", "[").replace(")", "]").encode("latin-1", "ignore").decode("latin-1")
+    stream = f"BT /F1 12 Tf 48 720 Td ({texto}) Tj ET"
+    contenido = (
+        "%PDF-1.4\n"
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+        "/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n"
+        "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+        f"5 0 obj << /Length {len(stream)} >> stream\n{stream}\nendstream endobj\n"
+        "xref\n0 6\n"
+        "0000000000 65535 f \n"
+        "0000000009 00000 n \n"
+        "0000000058 00000 n \n"
+        "0000000115 00000 n \n"
+        "0000000241 00000 n \n"
+        "0000000311 00000 n \n"
+        "trailer << /Size 6 /Root 1 0 R >>\n"
+        "startxref\n410\n%%EOF\n"
+    ).encode("latin-1")
+    return ContentFile(contenido, name=nombre_archivo)
 
-    admin = usuarios["admin"]
-    operador = usuarios["operador"]
-    almacen = usuarios["almacen"]
-    cli_andina_usr = usuarios["cliente_andina"]
 
-    solicitudes = []
-    envios = []
-    viajes = []
+class GeneradorOperaciones:
+    def __init__(self, cat: dict, *, seed: int = 2026) -> None:
+        self.cat = cat
+        self.fake = Faker("es_ES")
+        self.fake.seed_instance(seed + 101)
+        self.rng = random.Random(seed + 101)
+        self.ahora = timezone.now()
 
-    # ------------------------------------------------------------------
-    # 1. Solicitudes comerciales (Abierta, Cotizada, Consolidada, Rechazada)
-    # ------------------------------------------------------------------
-    with contexto_auditoria(cli_andina_usr.id_usuario, "Solicitud inicial desde Portal Cliente"):
-        sol_1 = SolicitudServicio.objects.create(
-            cliente=clientes["andina"],
-            ruta=rutas["R-ARI-LPB"],
-            creado_por=cli_andina_usr,
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg=Decimal("18500.00"),
-            cantidad_bultos=24,
-            ppi_usd=Decimal("1850.00"),
-            pi_usd=Decimal("1320.00"),
-            notas_acuerdo="Carga paletizada seca lista en Puerto de Arica (TPA).",
-            estado=EstadoSolicitud.ABIERTA,
-            fecha_creacion=ahora - timedelta(days=2, hours=4),
+        self.rutas: dict[str, Ruta] = cat["rutas"]
+        self.ruta_nodos: dict[str, list[Geocerca]] = cat["ruta_nodos"]
+        self.clientes: dict[str, Cliente] = cat["clientes"]
+        self.usuarios = cat["usuarios"]
+        self.camiones: list[Camion] = cat["camiones"]
+        self.conductores: list[Conductor] = cat["conductores"]
+        self.bahias: dict[str, BahiaTransito] = cat["bahias"]
+
+        self.admin = self.usuarios["admin"]
+        self.operador = self.usuarios["operador"]
+        self.almacen = self.usuarios["almacen"]
+        self.cli_andina_usr = self.usuarios["cliente_andina"]
+
+        self.solicitudes: list[SolicitudServicio] = []
+        self.envios: list[Envio] = []
+        self.viajes: list[Viaje] = []
+
+        self._crt_seq = self.rng.randint(300, 499)
+        self._mic_seq = self.rng.randint(100, 299)
+        self._camion_idx = 0
+        self._conductor_idx = 0
+
+    def _tipo_operacion_ruta(self, ruta_codigo: str) -> str:
+        primer_nodo = self.ruta_nodos[ruta_codigo][0].codigo
+        return TipoOperacion.IMPORTACION if primer_nodo.startswith("CL-") else TipoOperacion.EXPORTACION
+
+    def _siguiente_crt(self) -> str:
+        self._crt_seq += 1
+        return f"CRT-BO-{self._crt_seq:04d}"
+
+    def _siguiente_mic(self) -> str:
+        self._mic_seq += 1
+        return f"MIC-{self.ahora.year}-{self._mic_seq:03d}"
+
+    def _calcular_tarifas(self, ruta: Ruta, modalidad: str) -> tuple[Decimal, Decimal]:
+        factor = Decimal("1.00") if modalidad == ModalidadCarga.FCL else Decimal(str(round(self.rng.uniform(0.55, 0.78), 2)))
+        ppi = (ruta.tarifa_base_usd * factor).quantize(Decimal("0.01"))
+        margen = Decimal(str(round(self.rng.uniform(0.66, 0.76), 2)))
+        pi = (ppi * margen).quantize(Decimal("0.01"))
+        return ppi, pi
+
+    def _generar_carga(self, modalidad: str, max_peso: Decimal = Decimal("22000")) -> tuple[Decimal, int]:
+        if modalidad == ModalidadCarga.FCL:
+            peso = Decimal(str(self.rng.randrange(15000, min(int(max_peso), 22000), 200)))
+            bultos = self.rng.randint(18, 32)
+        else:
+            peso = Decimal(str(self.rng.randrange(5000, min(int(max_peso), 11000), 200)))
+            bultos = self.rng.randint(8, 18)
+        return peso.quantize(Decimal("0.01")), bultos
+
+    def _tomar_camion_disponible(self, peso_requerido: Decimal) -> Camion:
+        for _ in range(len(self.camiones)):
+            cam = self.camiones[self._camion_idx % len(self.camiones)]
+            self._camion_idx += 1
+            cam.refresh_from_db()
+            if cam.estado == "Disponible" and cam.capacidad_kg >= peso_requerido:
+                return cam
+        raise RuntimeError(f"Sin camión disponible para {peso_requerido} kg.")
+
+    def _tomar_conductor(self) -> Conductor:
+        # Elige un conductor sin viaje En Ruta activo
+        activos = set(
+            Viaje.objects.filter(estado=EstadoViaje.EN_RUTA).values_list("conductor_id", flat=True)
         )
-        sol_1.refresh_from_db()
-        solicitudes.append(sol_1)
+        for _ in range(len(self.conductores)):
+            cond = self.conductores[self._conductor_idx % len(self.conductores)]
+            self._conductor_idx += 1
+            if cond.id_conductor not in activos:
+                return cond
+        raise RuntimeError("Sin conductor disponible.")
 
-    with contexto_auditoria(operador.id_usuario, "Cotización comercial preparada"):
-        sol_2 = SolicitudServicio.objects.create(
-            cliente=clientes["distsur"],
-            ruta=rutas["R-IQQ-ORU"],
-            creado_por=operador,
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg=Decimal("6400.00"),
-            cantidad_bultos=10,
-            ppi_usd=Decimal("980.00"),
-            pi_usd=Decimal("690.00"),
-            notas_acuerdo="Pendiente regularización de cuenta comercial (cliente pausado).",
-            estado=EstadoSolicitud.COTIZADA,
-            fecha_creacion=ahora - timedelta(days=2, hours=1),
-        )
-        sol_2.refresh_from_db()
-        solicitudes.append(sol_2)
+    def _consolidar_envio(
+        self,
+        *,
+        cliente: Cliente,
+        ruta_codigo: str,
+        modalidad: str,
+        fecha_creacion: datetime,
+        max_peso: Decimal = Decimal("21000"),
+    ) -> tuple[SolicitudServicio, Envio, Factura]:
+        ruta = self.rutas[ruta_codigo]
+        tipo_op = self._tipo_operacion_ruta(ruta_codigo)
+        peso_kg, bultos = self._generar_carga(modalidad, max_peso=max_peso)
+        ppi, pi = self._calcular_tarifas(ruta, modalidad)
 
-        sol_3 = SolicitudServicio.objects.create(
-            cliente=clientes["agrooriente"],
-            ruta=rutas["R-ARI-SRZ"],
-            creado_por=operador,
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg=Decimal("21800.00"),
-            cantidad_bultos=30,
-            ppi_usd=Decimal("3650.00"),
-            pi_usd=Decimal("2640.00"),
-            notas_acuerdo="Contrato firmado adjunto. Salida directa eje central.",
+        sol = SolicitudServicio.objects.create(
+            cliente=cliente,
+            ruta=ruta,
+            creado_por=self.operador,
+            tipo_operacion=tipo_op,
+            modalidad=modalidad,
+            peso_kg=peso_kg,
+            cantidad_bultos=bultos,
+            ppi_usd=ppi,
+            pi_usd=pi,
+            notas_acuerdo=self.fake.sentence(nb_words=10),
             estado=EstadoSolicitud.CONSOLIDADA,
-            fecha_creacion=ahora - timedelta(days=3, hours=6),
+            fecha_creacion=fecha_creacion - timedelta(hours=3),
         )
-        sol_3.refresh_from_db()
-        solicitudes.append(sol_3)
+        sol.refresh_from_db()
+        self.solicitudes.append(sol)
 
-        sol_4 = SolicitudServicio.objects.create(
-            cliente=clientes["altiplano"],
-            ruta=rutas["R-IQQ-SRZ"],
-            creado_por=operador,
-            tipo_operacion=TipoOperacion.EXPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg=Decimal("12000.00"),
-            cantidad_bultos=16,
-            ppi_usd=Decimal("2900.00"),
-            pi_usd=Decimal("2150.00"),
-            notas_acuerdo="Requería transporte refrigerado fuera de disponibilidad.",
-            motivo_rechazo="Tipo de unidad fuera del alcance de carga seca paletizada.",
-            estado=EstadoSolicitud.RECHAZADA,
-            fecha_creacion=ahora - timedelta(days=4),
+        envio = Envio.objects.create(
+            cliente=cliente,
+            solicitud=sol,
+            ruta=ruta,
+            tipo_operacion=tipo_op,
+            modalidad=modalidad,
+            peso_kg=peso_kg,
+            cantidad_bultos=bultos,
+            fecha_creacion=fecha_creacion,
         )
-        sol_4.refresh_from_db()
-        solicitudes.append(sol_4)
+        envio.refresh_from_db()
+        self.envios.append(envio)
 
-        sol_5 = SolicitudServicio.objects.create(
-            cliente=clientes["pacifico"],
-            ruta=rutas["R-LPB-ARI"],
-            creado_por=operador,
-            tipo_operacion=TipoOperacion.EXPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg=Decimal("16200.00"),
-            cantidad_bultos=20,
-            ppi_usd=Decimal("1780.00"),
-            pi_usd=Decimal("1240.00"),
-            notas_acuerdo="Cotización aprobada para cliente activo, lista para consolidar.",
-            estado=EstadoSolicitud.COTIZADA,
-            fecha_creacion=ahora - timedelta(hours=18),
-        )
-        sol_5.refresh_from_db()
-        solicitudes.append(sol_5)
-
-    # ------------------------------------------------------------------
-    # 2. Envíos en distintos estados operativos (14 órdenes consistentes)
-    # ------------------------------------------------------------------
-    with contexto_auditoria(operador.id_usuario, "Registro y operación de órdenes de envío"):
-        # Envío 1: EnAlmacen (CFS El Alto B-02, listo para Check-out POD)
-        env_1, _ = _crear_envio_con_factura(
-            cliente=clientes["altiplano"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="11500.00",
-            bultos=18,
-            precio_usd="1450.00",
-            costo_usd="980.00",
-            fecha_creacion=ahora - timedelta(days=5),
-        )
-        TramiteAduanero.objects.create(
-            envio=env_1,
-            aduana="Aduana Interior La Paz (El Alto)",
-            tipo_documento=TipoDocumentoAduana.DIM,
-            nro_documento="DIM-2026-0401",
-            canal=CanalAduana.VERDE,
-            estado=EstadoTramiteAduana.LIBERADO,
-            ruta_archivo="aduana/seed/levante_dim_2026_0401.pdf",
-            observaciones="Levante automático canal verde sin observaciones.",
-            fecha_ingreso=ahora - timedelta(days=3, hours=10),
-        )
-        MovimientoAlmacen.objects.create(
-            envio=env_1,
-            bahia=bahias["B-02"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
-            peso_bascula_kg=Decimal("11540.00"),
-            bultos_recibidos=18,
-            precinto_intacto=True,
-            observaciones="Recepción conforme en báscula CFS El Alto.",
-            fecha_hora=ahora - timedelta(days=1, hours=6),
+        factura = Factura.objects.create(
+            envio=envio,
+            precio_acordado_usd=ppi,
+            costo_interno_base_usd=pi,
+            estado_cobro=EstadoCobroFactura.PRELIMINAR,
         )
         DocumentoEnvio.objects.create(
-            envio=env_1,
-            subido_por=operador,
+            envio=envio,
+            subido_por=self.operador,
             tipo=TipoDocumentoEnvio.CONTRATO,
-            nombre_archivo="Contrato_Altiplano_LGC-0001.pdf",
-            ruta_archivo="envios/seed/contrato_lgc_0001.pdf",
-            visible_cliente=True,
-        )
-        envios.append(env_1)
-
-        # Envío 2: RetenidoAduana en VJ-02 (En Ruta, Tambo Quemado, Canal Rojo + Detención)
-        env_2, _ = _crear_envio_con_factura(
-            cliente=clientes["andina"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="21000.00",
-            bultos=26,
-            precio_usd="1850.00",
-            costo_usd="1310.00",
-            fecha_creacion=ahora - timedelta(days=4),
-        )
-        DocumentoEnvio.objects.create(
-            envio=env_2,
-            subido_por=cli_andina_usr,
-            tipo=TipoDocumentoEnvio.DOC_CLIENTE,
-            nombre_archivo="PackingList_Andina_0002.pdf",
-            ruta_archivo="envios/seed/packing_lgc_0002.pdf",
-            visible_cliente=True,
-        )
-        GastoImprevisto.objects.create(
-            envio=env_2,
-            registrado_por=operador,
-            concepto="Estadía por inspección física canal rojo en Tambo Quemado",
-            monto_usd=Decimal("280.00"),
-            es_facturable_cliente=True,
-            ruta_respaldo="gastos/seed/respaldo_estadia_0002.pdf",
-            fecha_hora=ahora - timedelta(hours=18),
-        )
-        GastoImprevisto.objects.create(
-            envio=env_2,
-            registrado_por=operador,
-            concepto="Viático adicional de chofer en frontera",
-            monto_usd=Decimal("85.00"),
-            es_facturable_cliente=False,
-            fecha_hora=ahora - timedelta(hours=16),
-        )
-        envios.append(env_2)
-
-        # Envíos 3 y 4: EnTransito (LCL consolidados en VJ-03 por Pisiga)
-        env_3, _ = _crear_envio_con_factura(
-            cliente=clientes["distsur"],
-            ruta=rutas["R-IQQ-ORU"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="7800.00",
-            bultos=12,
-            precio_usd="1120.00",
-            costo_usd="760.00",
-            fecha_creacion=ahora - timedelta(days=3, hours=12),
-        )
-        env_4, _ = _crear_envio_con_factura(
-            cliente=clientes["minera"],
-            ruta=rutas["R-IQQ-ORU"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="6400.00",
-            bultos=10,
-            precio_usd="980.00",
-            costo_usd="680.00",
-            fecha_creacion=ahora - timedelta(days=3, hours=11),
-        )
-        envios.extend([env_3, env_4])
-
-        # Envío 5: EnTransito (FCL vinculado a sol_3 en VJ-04 hacia Santa Cruz)
-        env_5, _ = _crear_envio_con_factura(
-            cliente=clientes["agrooriente"],
-            solicitud=sol_3,
-            ruta=rutas["R-ARI-SRZ"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="21800.00",
-            bultos=30,
-            precio_usd="3650.00",
-            costo_usd="2640.00",
-            fecha_creacion=ahora - timedelta(days=3, hours=5),
-        )
-        DocumentoEnvio.objects.create(
-            envio=env_5,
-            subido_por=operador,
-            tipo=TipoDocumentoEnvio.CONTRATO,
-            nombre_archivo="Contrato_AgroOriente_SOL-003.pdf",
-            ruta_archivo="envios/seed/contrato_agrooriente_003.pdf",
+            nombre_archivo=f"Contrato_{envio.codigo_seguimiento}.pdf",
+            ruta_archivo=_pdf_demo(
+                f"contrato_{envio.id_envio}.pdf",
+                f"LogiCorp - Contrato de Transporte {envio.codigo_seguimiento}",
+            ),
             visible_cliente=True,
         )
         HitoSeguimiento.objects.create(
-            envio=env_5,
-            usuario=operador,
+            envio=envio,
+            usuario=self.operador,
             modulo=ModuloHito.COMERCIAL,
             origen_hito=OrigenHito.AUTOMATICO,
-            descripcion=f"Orden consolidada desde solicitud comercial {sol_3.codigo}.",
+            descripcion=f"Envío consolidado desde solicitud {sol.codigo}.",
             visible_cliente=True,
-            fecha_hora=ahora - timedelta(days=3, hours=5),
+            fecha_hora=fecha_creacion,
         )
-        MovimientoAlmacen.objects.create(
-            envio=env_5,
-            bahia=bahias["SRZ-B01"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_ORIGEN,
-            peso_bascula_kg=Decimal("21800.00"),
-            bultos_recibidos=30,
-            precinto_intacto=True,
-            observaciones="Verificado en origen antes de despacho en eje central.",
-            fecha_hora=ahora - timedelta(days=2, hours=20),
-        )
-        envios.append(env_5)
+        return sol, envio, factura
 
-        # Envío 6: EntregadoPOD + Factura Pagada (VJ-05 Finalizado)
-        env_6, fac_6 = _crear_envio_con_factura(
-            cliente=clientes["ferreind"],
-            ruta=rutas["R-ARI-ORU"],
-            tipo_operacion=TipoOperacion.EXPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="19400.00",
-            bultos=24,
-            precio_usd="2050.00",
-            costo_usd="1420.00",
-            fecha_creacion=ahora - timedelta(days=8),
-        )
-        envios.append(env_6)
+    def _iniciar_viaje(
+        self,
+        *,
+        ruta_codigo: str,
+        modalidad: str,
+        envios_lote: list[Envio],
+        fecha_salida: datetime,
+    ) -> Viaje:
+        peso_total = sum((e.peso_kg for e in envios_lote), Decimal("0"))
+        camion = self._tomar_camion_disponible(peso_total)
+        conductor = self._tomar_conductor()
 
-        # Envío 7: Cuarentena en CFS El Alto Q-01 (precinto violado)
-        env_7, _ = _crear_envio_con_factura(
-            cliente=clientes["altiplano"],
-            ruta=rutas["R-IQQ-ORU"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="9800.00",
-            bultos=14,
-            precio_usd="1340.00",
-            costo_usd="890.00",
-            fecha_creacion=ahora - timedelta(days=6),
-        )
-        TramiteAduanero.objects.create(
-            envio=env_7,
-            aduana="Aduana Interior Oruro (Pasto Grande)",
-            tipo_documento=TipoDocumentoAduana.DIM,
-            nro_documento="DIM-2026-0407",
-            canal=CanalAduana.AMARILLO,
-            estado=EstadoTramiteAduana.EN_RECINTO,
-            observaciones="Aforo documental en revisión.",
-            fecha_ingreso=ahora - timedelta(days=2),
-        )
-        MovimientoAlmacen.objects.create(
-            envio=env_7,
-            bahia=bahias["Q-01"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
-            peso_bascula_kg=Decimal("9800.00"),
-            bultos_recibidos=14,
-            precinto_intacto=False,
-            observaciones="Precinto violado detectado en check-in de destino.",
-            fecha_hora=ahora - timedelta(hours=12),
-        )
-        envios.append(env_7)
-
-        # Envío 8: Registrado (cola de origen)
-        env_8, _ = _crear_envio_con_factura(
-            cliente=clientes["andina"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="18500.00",
-            bultos=24,
-            precio_usd="1850.00",
-            costo_usd="1300.00",
-            fecha_creacion=ahora - timedelta(hours=20),
-        )
-        envios.append(env_8)
-
-        # Envíos 9 y 10: VerificadoOrigen y asignados a VJ-01 Programado
-        env_9, _ = _crear_envio_con_factura(
-            cliente=clientes["andina"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="12000.00",
-            bultos=16,
-            precio_usd="1420.00",
-            costo_usd="950.00",
-            fecha_creacion=ahora - timedelta(hours=14),
-        )
-        MovimientoAlmacen.objects.create(
-            envio=env_9,
-            bahia=bahias["B-03"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_ORIGEN,
-            peso_bascula_kg=Decimal("12000.00"),
-            bultos_recibidos=16,
-            precinto_intacto=True,
-            observaciones="Paletizado y verificado para consolidación LCL.",
-            fecha_hora=ahora - timedelta(hours=10),
-        )
-        env_10, _ = _crear_envio_con_factura(
-            cliente=clientes["pacifico"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="12500.00",
-            bultos=18,
-            precio_usd="1480.00",
-            costo_usd="990.00",
-            fecha_creacion=ahora - timedelta(hours=13),
-        )
-        MovimientoAlmacen.objects.create(
-            envio=env_10,
-            bahia=bahias["B-04"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_ORIGEN,
-            peso_bascula_kg=Decimal("12480.00"),
-            bultos_recibidos=18,
-            precinto_intacto=True,
-            observaciones="Peso dentro de tolerancia, listo para embarque.",
-            fecha_hora=ahora - timedelta(hours=9),
-        )
-        envios.extend([env_9, env_10])
-
-        # Envío 11: EnPausa (pausado antes de ruta; trigger guarda estado_previo_pausa)
-        env_11, _ = _crear_envio_con_factura(
-            cliente=clientes["electroandes"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="9600.00",
-            bultos=14,
-            precio_usd="1260.00",
-            costo_usd="860.00",
-            fecha_creacion=ahora - timedelta(hours=11),
-        )
-        env_11.estado = EstadoEnvio.EN_PAUSA
-        env_11.save(update_fields=["estado"])
-        envios.append(env_11)
-
-        # Envío 12: LiberadoAduana (en cola de destino CFS)
-        env_12, _ = _crear_envio_con_factura(
-            cliente=clientes["quimica"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="11200.00",
-            bultos=16,
-            precio_usd="1520.00",
-            costo_usd="1040.00",
-            fecha_creacion=ahora - timedelta(days=2),
-        )
-        TramiteAduanero.objects.create(
-            envio=env_12,
-            aduana="Aduana Interior La Paz (El Alto)",
-            tipo_documento=TipoDocumentoAduana.DIM,
-            nro_documento="DIM-2026-0418",
-            canal=CanalAduana.VERDE,
-            estado=EstadoTramiteAduana.LIBERADO,
-            ruta_archivo="aduana/seed/levante_dim_2026_0418.pdf",
-            observaciones="Liberado para ingreso a CFS El Alto.",
-            fecha_ingreso=ahora - timedelta(hours=28),
-        )
-        envios.append(env_12)
-
-        # Envío 13: EntregadoPOD + Factura Emitida (con imprevisto facturable)
-        env_13, _ = _crear_envio_con_factura(
-            cliente=clientes["andina"],
-            ruta=rutas["R-ARI-LPB"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="17600.00",
-            bultos=22,
-            precio_usd="1850.00",
-            costo_usd="1280.00",
-            fecha_creacion=ahora - timedelta(days=9),
-        )
-        GastoImprevisto.objects.create(
-            envio=env_13,
-            registrado_por=operador,
-            concepto="Almacenamiento portuario extra en TPA Arica",
-            monto_usd=Decimal("195.00"),
-            es_facturable_cliente=True,
-            ruta_respaldo="gastos/seed/respaldo_tpa_0013.pdf",
-            fecha_hora=ahora - timedelta(days=6),
-        )
-        TramiteAduanero.objects.create(
-            envio=env_13,
-            aduana="Aduana Interior La Paz (El Alto)",
-            tipo_documento=TipoDocumentoAduana.DIM,
-            nro_documento="DIM-2026-0392",
-            canal=CanalAduana.VERDE,
-            estado=EstadoTramiteAduana.LIBERADO,
-            ruta_archivo="aduana/seed/levante_dim_2026_0392.pdf",
-            fecha_ingreso=ahora - timedelta(days=5),
-        )
-        MovimientoAlmacen.objects.create(
-            envio=env_13,
-            bahia=bahias["B-01"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
-            peso_bascula_kg=Decimal("17620.00"),
-            bultos_recibidos=22,
-            precinto_intacto=True,
-            fecha_hora=ahora - timedelta(days=4, hours=4),
-        )
-        MovimientoAlmacen.objects.create(
-            envio=env_13,
-            bahia=bahias["B-01"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_OUT_POD,
-            receptor_entrega="Ing. Marcos Ticona · CI 6120491 LP",
-            ruta_comprobante_entrega="pod/seed/pod_lgc_0013.pdf",
-            observaciones="Entrega conforme en planta cliente.",
-            fecha_hora=ahora - timedelta(days=3, hours=8),
-        )
-        envios.append(env_13)
-
-        # Envío 14: Registrado en corredor de exportación Bolivia -> Chile (R-LPB-ARI)
-        env_14, _ = _crear_envio_con_factura(
-            cliente=clientes["zofri"],
-            ruta=rutas["R-LPB-ARI"],
-            tipo_operacion=TipoOperacion.EXPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="15800.00",
-            bultos=20,
-            precio_usd="1780.00",
-            costo_usd="1210.00",
-            fecha_creacion=ahora - timedelta(hours=6),
-        )
-        envios.append(env_14)
-
-        # Envío 15: EnAduana con canal Pendiente y En Transito Aduanero + documento interno (tipo 'otro')
-        env_15, _ = _crear_envio_con_factura(
-            cliente=clientes["electroandes"],
-            ruta=rutas["R-ARI-ORU"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.LCL,
-            peso_kg="8400.00",
-            bultos=12,
-            precio_usd="1290.00",
-            costo_usd="870.00",
-            fecha_creacion=ahora - timedelta(days=2, hours=6),
-        )
-        TramiteAduanero.objects.create(
-            envio=env_15,
-            aduana="Frontera Tambo Quemado / Chungará",
-            tipo_documento=TipoDocumentoAduana.DIM,
-            nro_documento="DIM-2026-0421",
-            canal=CanalAduana.PENDIENTE,
-            estado=EstadoTramiteAduana.EN_TRANSITO,
-            observaciones="Declaración registrada, pendiente asignación de canal.",
-            fecha_ingreso=ahora - timedelta(hours=14),
-        )
-        DocumentoEnvio.objects.create(
-            envio=env_15,
-            subido_por=operador,
-            tipo=TipoDocumentoEnvio.OTRO,
-            nombre_archivo="HojaRuta_Interna_0015.pdf",
-            ruta_archivo="envios/seed/hoja_ruta_0015.pdf",
-            visible_cliente=False,
-        )
-        envios.append(env_15)
-
-        # Envío 16: EnAduana exportación con DEX en canal Amarillo (En Recinto)
-        env_16, _ = _crear_envio_con_factura(
-            cliente=clientes["agrooriente"],
-            ruta=rutas["R-ORU-IQQ"],
-            tipo_operacion=TipoOperacion.EXPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="16900.00",
-            bultos=22,
-            precio_usd="1820.00",
-            costo_usd="1260.00",
-            fecha_creacion=ahora - timedelta(days=2, hours=10),
-        )
-        TramiteAduanero.objects.create(
-            envio=env_16,
-            aduana="Frontera Pisiga / Colchane",
-            tipo_documento=TipoDocumentoAduana.DEX,
-            nro_documento="DEX-2026-0422",
-            canal=CanalAduana.AMARILLO,
-            estado=EstadoTramiteAduana.EN_RECINTO,
-            observaciones="Aforo documental DEX en verificación de certificados.",
-            fecha_ingreso=ahora - timedelta(hours=19),
-        )
-        envios.append(env_16)
-
-        # Envío 17: Cancelado antes de iniciar ruta + Factura Anulada
-        env_17, fac_17 = _crear_envio_con_factura(
-            cliente=clientes["quimica"],
-            ruta=rutas["R-ANT-ORU"],
-            tipo_operacion=TipoOperacion.IMPORTACION,
-            modalidad=ModalidadCarga.FCL,
-            peso_kg="14000.00",
-            bultos=18,
-            precio_usd="2450.00",
-            costo_usd="1720.00",
-            fecha_creacion=ahora - timedelta(days=5, hours=3),
-        )
-        env_17.estado = EstadoEnvio.CANCELADO
-        env_17.save(update_fields=["estado"])
-        fac_17.estado_cobro = EstadoCobroFactura.ANULADA
-        fac_17.motivo_estado = "Orden cancelada por desistimiento comercial del cliente antes de despacho."
-        fac_17.save(update_fields=["estado_cobro", "motivo_estado"])
-        envios.append(env_17)
-
-    # ------------------------------------------------------------------
-    # 3. Viajes (Programado, En Ruta x3, Finalizado, Cancelado) + GPS real
-    # ------------------------------------------------------------------
-    with contexto_auditoria(operador.id_usuario, "Programación y despacho de viajes"):
-        # VJ-01: Programado LCL (env_9 + env_10 = 24,500 kg <= 28,000 kg)
-        vj_1 = Viaje.objects.create(
-            ruta=rutas["R-ARI-LPB"],
-            camion=camiones["4582-LPT"],
-            conductor=conductores["mario"],
-            modalidad=ModalidadCarga.LCL,
-            nro_crt="CRT-BO-0412",
-            nro_mic_dta="MIC-2026-118",
-            fecha_salida=ahora + timedelta(hours=10),
+        viaje = Viaje.objects.create(
+            ruta=self.rutas[ruta_codigo],
+            camion=camion,
+            conductor=conductor,
+            modalidad=modalidad,
+            nro_crt=self._siguiente_crt(),
+            nro_mic_dta=self._siguiente_mic(),
+            fecha_salida=fecha_salida,
             estado=EstadoViaje.PROGRAMADO,
         )
-        vj_1.refresh_from_db()
-        env_9.viaje = vj_1
-        env_9.save(update_fields=["viaje"])
-        env_10.viaje = vj_1
-        env_10.save(update_fields=["viaje"])
-        viajes.append(vj_1)
+        viaje.refresh_from_db()
+        for env in envios_lote:
+            env.viaje = viaje
+            env.save(update_fields=["viaje"])
 
-        # VJ-02: En Ruta FCL (env_2 = 21,000 kg) -> ingresa a Tambo Quemado -> Canal Rojo
-        vj_2 = Viaje.objects.create(
-            ruta=rutas["R-ARI-LPB"],
-            camion=camiones["3910-SCZ"],
-            conductor=conductores["pedro"],
-            modalidad=ModalidadCarga.FCL,
-            nro_crt="CRT-BO-0415",
-            nro_mic_dta="MIC-2026-121",
-            fecha_salida=ahora - timedelta(days=2),
-            estado=EstadoViaje.PROGRAMADO,
-        )
-        vj_2.refresh_from_db()
-        env_2.viaje = vj_2
-        env_2.save(update_fields=["viaje"])
-        vj_2.estado = EstadoViaje.EN_RUTA
-        vj_2.save(update_fields=["estado"])
+        viaje.estado = EstadoViaje.EN_RUTA
+        viaje.save(update_fields=["estado"])
+        self.viajes.append(viaje)
+        return viaje
 
-        PuntoGps.objects.create(
-            viaje=vj_2,
-            latitud=Decimal("-18.414800"),
-            longitud=Decimal("-70.298100"),
-            velocidad_kmh=Decimal("52.00"),
-            marca_tiempo=ahora - timedelta(hours=30),
-        )
-        PuntoGps.objects.create(
-            viaje=vj_2,
-            latitud=Decimal("-18.277893"),
-            longitud=Decimal("-69.002026"),
-            velocidad_kmh=Decimal("0.00"),
-            marca_tiempo=ahora - timedelta(hours=24),
-        )
-        PuntoGps.objects.create(
-            viaje=vj_2,
-            latitud=Decimal("-18.277893"),
-            longitud=Decimal("-69.002026"),
-            velocidad_kmh=Decimal("0.00"),
-            marca_tiempo=ahora - timedelta(hours=23, minutes=15),
-        )
-        tramite_2 = TramiteAduanero.objects.get(envio=env_2)
-        tramite_2.canal = CanalAduana.ROJO
-        tramite_2.estado = EstadoTramiteAduana.OBSERVADO
-        tramite_2.observaciones = "Aforo físico solicitado en frontera Tambo Quemado."
-        tramite_2.save()
-        viajes.append(vj_2)
+    def _recorrer_nodos_gps(
+        self,
+        viaje: Viaje,
+        nodos: list[Geocerca],
+        *,
+        inicio: datetime,
+        paso_horas: float = 3.5,
+    ) -> datetime:
+        """Registra telemetría progresiva por los nodos de la ruta (saltando el nodo origen ya creado por trigger)."""
+        t = inicio
+        for nodo in nodos[1:]:
+            t = t + timedelta(hours=paso_horas)
+            vel = Decimal(str(self.rng.randint(25, 62))) if nodo.tipo_zona != TipoZonaGeocerca.ALMACEN else Decimal("12.00")
+            PuntoGps.objects.create(
+                viaje=viaje,
+                latitud=nodo.latitud_centro,
+                longitud=nodo.longitud_centro,
+                velocidad_kmh=vel,
+                marca_tiempo=t,
+            )
+        return t
 
-        # VJ-03: En Ruta LCL (env_3 + env_4 = 14,200 kg <= 24,000 kg) en tramo libre
-        vj_3 = Viaje.objects.create(
-            ruta=rutas["R-IQQ-ORU"],
-            camion=camiones["1120-ORU"],
-            conductor=conductores["luis"],
-            modalidad=ModalidadCarga.LCL,
-            nro_crt="CRT-BO-0401",
-            nro_mic_dta="MIC-2026-109",
-            fecha_salida=ahora - timedelta(days=1, hours=8),
-            estado=EstadoViaje.PROGRAMADO,
+    def _completar_viaje_con_levante(
+        self,
+        *,
+        cliente: Cliente,
+        ruta_codigo: str,
+        modalidad: str,
+        dias_atras: int,
+    ) -> tuple[Envio, Factura, Viaje, datetime]:
+        """Ejecuta el ciclo completo hasta viaje Finalizado + levante aduanero Liberado."""
+        t_creacion = self.ahora - timedelta(days=dias_atras + 2)
+        _, env, fac = self._consolidar_envio(
+            cliente=cliente,
+            ruta_codigo=ruta_codigo,
+            modalidad=modalidad,
+            fecha_creacion=t_creacion,
         )
-        vj_3.refresh_from_db()
-        env_3.viaje = vj_3
-        env_3.save(update_fields=["viaje"])
-        env_4.viaje = vj_3
-        env_4.save(update_fields=["viaje"])
-        vj_3.estado = EstadoViaje.EN_RUTA
-        vj_3.save(update_fields=["estado"])
-
-        PuntoGps.objects.create(
-            viaje=vj_3,
-            latitud=Decimal("-19.350000"),
-            longitud=Decimal("-69.750000"),
-            velocidad_kmh=Decimal("42.00"),
-            marca_tiempo=ahora - timedelta(minutes=30),
+        t_salida = self.ahora - timedelta(days=dias_atras + 1, hours=12)
+        viaje = self._iniciar_viaje(
+            ruta_codigo=ruta_codigo,
+            modalidad=modalidad,
+            envios_lote=[env],
+            fecha_salida=t_salida,
         )
-        PuntoGps.objects.create(
-            viaje=vj_3,
-            latitud=Decimal("-19.650000"),
-            longitud=Decimal("-69.420000"),
-            velocidad_kmh=Decimal("58.00"),
-            marca_tiempo=ahora - timedelta(minutes=15),
+        nodos = self.ruta_nodos[ruta_codigo]
+        t_arribo = self._recorrer_nodos_gps(viaje, nodos, inicio=t_salida, paso_horas=3.0)
+
+        tramite = TramiteAduanero.objects.get(envio=env)
+        tramite.canal = CanalAduana.VERDE
+        tramite.estado = EstadoTramiteAduana.LIBERADO
+        tramite.ruta_archivo = _pdf_demo(
+            f"levante_{tramite.nro_documento.lower()}.pdf",
+            f"LogiCorp - Levante Aduanero {tramite.nro_documento}",
         )
-        viajes.append(vj_3)
+        tramite.observaciones = self.fake.sentence(nb_words=8)
+        tramite.save()
 
-        # VJ-04: En Ruta FCL (env_5 = 21,800 kg) avanzando por Cochabamba (RN-4)
-        vj_4 = Viaje.objects.create(
-            ruta=rutas["R-ARI-SRZ"],
-            camion=camiones["2790-LPZ"],
-            conductor=conductores["carlos"],
-            modalidad=ModalidadCarga.FCL,
-            nro_crt="CRT-BO-0419",
-            nro_mic_dta="MIC-2026-125",
-            fecha_salida=ahora - timedelta(days=1, hours=14),
-            estado=EstadoViaje.PROGRAMADO,
-        )
-        vj_4.refresh_from_db()
-        env_5.viaje = vj_4
-        env_5.save(update_fields=["viaje"])
-        vj_4.estado = EstadoViaje.EN_RUTA
-        vj_4.save(update_fields=["estado"])
+        viaje.estado = EstadoViaje.FINALIZADO
+        viaje.save(update_fields=["estado"])
+        env.refresh_from_db()
+        return env, fac, viaje, t_arribo
 
-        PuntoGps.objects.create(
-            viaje=vj_4,
-            latitud=Decimal("-17.401246"),
-            longitud=Decimal("-66.167568"),
-            velocidad_kmh=Decimal("64.00"),
-            marca_tiempo=ahora - timedelta(minutes=10),
-        )
-        viajes.append(vj_4)
+    def ejecutar(self) -> dict[str, list]:
+        cli_andina = self.clientes["andina"]
+        cli_ferreind = self.clientes["ferreind"]
+        # Clientes generados para operaciones activas (gen_1..gen_6)
+        # Reservamos gen_7, gen_8 para Pausado y gen_9 para Baja (sin solicitudes consolidadas)
+        activos_gen = [self.clientes[f"gen_{i}"] for i in range(1, 7)]
+        pausados = [self.clientes["gen_7"], self.clientes["gen_8"]]
+        cliente_baja = self.clientes["gen_9"]
 
-        # VJ-05: Finalizado FCL (env_6 entregado POD + factura Pagada)
-        vj_5 = Viaje.objects.create(
-            ruta=rutas["R-ARI-ORU"],
-            camion=camiones["6028-LPZ"],
-            conductor=conductores["jorge"],
-            modalidad=ModalidadCarga.FCL,
-            nro_crt="CRT-BO-0389",
-            nro_mic_dta="MIC-2026-097",
-            fecha_salida=ahora - timedelta(days=7),
-            estado=EstadoViaje.PROGRAMADO,
-        )
-        vj_5.refresh_from_db()
-        env_6.viaje = vj_5
-        env_6.save(update_fields=["viaje"])
-        vj_5.estado = EstadoViaje.EN_RUTA
-        vj_5.save(update_fields=["estado"])
+        # ------------------------------------------------------------------
+        # 1. Solicitudes no consolidadas (Abierta, Cotizada, Rechazada)
+        # ------------------------------------------------------------------
+        with contexto_auditoria(self.cli_andina_usr.id_usuario, "Solicitud inicial desde Portal Cliente"):
+            ruta_sol1 = self.rutas["R-ARI-LPB"]
+            peso, bultos = self._generar_carga(ModalidadCarga.FCL)
+            ppi, pi = self._calcular_tarifas(ruta_sol1, ModalidadCarga.FCL)
+            sol_abierta = SolicitudServicio.objects.create(
+                cliente=cli_andina,
+                ruta=ruta_sol1,
+                creado_por=self.cli_andina_usr,
+                tipo_operacion=TipoOperacion.IMPORTACION,
+                modalidad=ModalidadCarga.FCL,
+                peso_kg=peso,
+                cantidad_bultos=bultos,
+                ppi_usd=ppi,
+                pi_usd=pi,
+                notas_acuerdo=self.fake.sentence(nb_words=10),
+                estado=EstadoSolicitud.ABIERTA,
+                fecha_creacion=self.ahora - timedelta(days=1, hours=6),
+            )
+            sol_abierta.refresh_from_db()
+            self.solicitudes.append(sol_abierta)
 
-        PuntoGps.objects.create(
-            viaje=vj_5,
-            latitud=Decimal("-17.781000"),
-            longitud=Decimal("-67.175000"),
-            velocidad_kmh=Decimal("22.00"),
-            marca_tiempo=ahora - timedelta(days=6),
-        )
-        tramite_6 = TramiteAduanero.objects.get(envio=env_6)
-        tramite_6.canal = CanalAduana.VERDE
-        tramite_6.estado = EstadoTramiteAduana.LIBERADO
-        tramite_6.ruta_archivo = "aduana/seed/levante_dex_2026_0389.pdf"
-        tramite_6.save()
+        with contexto_auditoria(self.operador.id_usuario, "Gestión comercial de solicitudes"):
+            # Cotizada para cliente activo (lista para consolidar)
+            ruta_cot = self.rutas["R-LPB-ARI"]
+            peso, bultos = self._generar_carga(ModalidadCarga.FCL)
+            ppi, pi = self._calcular_tarifas(ruta_cot, ModalidadCarga.FCL)
+            sol_cot_activa = SolicitudServicio.objects.create(
+                cliente=activos_gen[0],
+                ruta=ruta_cot,
+                creado_por=self.operador,
+                tipo_operacion=TipoOperacion.EXPORTACION,
+                modalidad=ModalidadCarga.FCL,
+                peso_kg=peso,
+                cantidad_bultos=bultos,
+                ppi_usd=ppi,
+                pi_usd=pi,
+                notas_acuerdo=self.fake.sentence(nb_words=10),
+                estado=EstadoSolicitud.COTIZADA,
+                fecha_creacion=self.ahora - timedelta(hours=20),
+            )
+            sol_cot_activa.refresh_from_db()
+            self.solicitudes.append(sol_cot_activa)
 
-        vj_5.estado = EstadoViaje.FINALIZADO
-        vj_5.save(update_fields=["estado"])
+            # Cotizada para cliente que luego pasará a Pausado (bloqueo comercial en UI)
+            ruta_paus = self.rutas["R-IQQ-ORU"]
+            peso, bultos = self._generar_carga(ModalidadCarga.LCL)
+            ppi, pi = self._calcular_tarifas(ruta_paus, ModalidadCarga.LCL)
+            sol_cot_paus = SolicitudServicio.objects.create(
+                cliente=pausados[0],
+                ruta=ruta_paus,
+                creado_por=self.operador,
+                tipo_operacion=TipoOperacion.IMPORTACION,
+                modalidad=ModalidadCarga.LCL,
+                peso_kg=peso,
+                cantidad_bultos=bultos,
+                ppi_usd=ppi,
+                pi_usd=pi,
+                notas_acuerdo=self.fake.sentence(nb_words=9),
+                estado=EstadoSolicitud.COTIZADA,
+                fecha_creacion=self.ahora - timedelta(days=2),
+            )
+            sol_cot_paus.refresh_from_db()
+            self.solicitudes.append(sol_cot_paus)
 
-        MovimientoAlmacen.objects.create(
-            envio=env_6,
-            bahia=bahias["ORU-B01"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
-            peso_bascula_kg=Decimal("19410.00"),
-            bultos_recibidos=24,
-            precinto_intacto=True,
-            fecha_hora=ahora - timedelta(days=5, hours=10),
-        )
-        MovimientoAlmacen.objects.create(
-            envio=env_6,
-            bahia=bahias["ORU-B01"],
-            registrado_por=almacen,
-            tipo_movimiento=TipoMovimientoAlmacen.CHECK_OUT_POD,
-            receptor_entrega="Lic. Patricia Rojas · CI 4521908 CB",
-            ruta_comprobante_entrega="pod/seed/pod_lgc_0006.pdf",
-            observaciones="Cierre conforme con comprobante POD firmado.",
-            fecha_hora=ahora - timedelta(days=5, hours=2),
-        )
-        fac_6.refresh_from_db()
-        fac_6.estado_cobro = EstadoCobroFactura.PAGADA
-        fac_6.referencia_pago = "TRANSF-BNB-2026-88412"
-        fac_6.save(update_fields=["estado_cobro", "referencia_pago"])
-        viajes.append(vj_5)
+            # Rechazada
+            ruta_rech = self.rutas["R-SRZ-ARI"]
+            peso, bultos = self._generar_carga(ModalidadCarga.FCL)
+            ppi, pi = self._calcular_tarifas(ruta_rech, ModalidadCarga.FCL)
+            sol_rech = SolicitudServicio.objects.create(
+                cliente=activos_gen[1],
+                ruta=ruta_rech,
+                creado_por=self.operador,
+                tipo_operacion=TipoOperacion.EXPORTACION,
+                modalidad=ModalidadCarga.FCL,
+                peso_kg=peso,
+                cantidad_bultos=bultos,
+                ppi_usd=ppi,
+                pi_usd=pi,
+                notas_acuerdo=self.fake.sentence(nb_words=8),
+                motivo_rechazo="Carga fuera del alcance operativo de furgón seco paletizado.",
+                estado=EstadoSolicitud.RECHAZADA,
+                fecha_creacion=self.ahora - timedelta(days=3),
+            )
+            sol_rech.refresh_from_db()
+            self.solicitudes.append(sol_rech)
 
-        # VJ-06: Cancelado (con motivo obligatorio)
-        vj_6 = Viaje.objects.create(
-            ruta=rutas["R-IQQ-SRZ"],
-            camion=camiones["5104-CBB"],
-            conductor=conductores["raul"],
-            modalidad=ModalidadCarga.LCL,
-            nro_crt="CRT-BO-0394",
-            nro_mic_dta="MIC-2026-102",
-            fecha_salida=ahora - timedelta(days=3),
-            estado=EstadoViaje.PROGRAMADO,
-        )
-        vj_6.refresh_from_db()
-        vj_6.estado = EstadoViaje.CANCELADO
-        vj_6.motivo_cancelacion = "Reprogramado por cierre temporal de paso fronterizo Pisiga."
-        vj_6.save(update_fields=["estado", "motivo_cancelacion"])
-        viajes.append(vj_6)
+        # ------------------------------------------------------------------
+        # 2. Viajes Finalizados (cronológicamente anteriores -> liberan flota)
+        # ------------------------------------------------------------------
+        with contexto_auditoria(self.operador.id_usuario, "Ciclo histórico de viajes finalizados y almacén"):
+            # 2.1 EntregadoPOD + Factura Emitida (andina, R-ARI-LPB -> CFS El Alto B-01)
+            env_pod_emitida, _, _, t_arr_1 = self._completar_viaje_con_levante(
+                cliente=cli_andina,
+                ruta_codigo="R-ARI-LPB",
+                modalidad=ModalidadCarga.FCL,
+                dias_atras=7,
+            )
+            GastoImprevisto.objects.create(
+                envio=env_pod_emitida,
+                registrado_por=self.operador,
+                concepto="Almacenamiento portuario extra en origen",
+                monto_usd=Decimal(str(self.rng.randrange(120, 260, 15))),
+                es_facturable_cliente=True,
+                ruta_respaldo=_pdf_demo(
+                    f"respaldo_{env_pod_emitida.id_envio}.pdf",
+                    f"LogiCorp - Respaldo Gasto {env_pod_emitida.codigo_seguimiento}",
+                ),
+                fecha_hora=t_arr_1 - timedelta(days=1),
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_pod_emitida,
+                bahia=self.bahias["B-01"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
+                peso_bascula_kg=env_pod_emitida.peso_kg,
+                bultos_recibidos=env_pod_emitida.cantidad_bultos,
+                precinto_intacto=True,
+                observaciones="Recepción conforme en báscula CFS El Alto.",
+                fecha_hora=t_arr_1 + timedelta(hours=2),
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_pod_emitida,
+                bahia=self.bahias["B-01"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_OUT_POD,
+                receptor_entrega=f"{self.fake.name()} · CI {self.rng.randint(3000000, 8999999)} LP",
+                ruta_comprobante_entrega=_pdf_demo(
+                    f"pod_{env_pod_emitida.id_envio}.pdf",
+                    f"LogiCorp - Comprobante POD {env_pod_emitida.codigo_seguimiento}",
+                ),
+                observaciones="Entrega conforme con comprobante POD firmado.",
+                fecha_hora=t_arr_1 + timedelta(hours=14),
+            )
 
-        # Observación manual visible al cliente + nota interna oculta
-        HitoSeguimiento.objects.create(
-            envio=env_2,
-            usuario=operador,
-            modulo=ModuloHito.ADUANAS,
-            origen_hito=OrigenHito.MANUAL,
-            descripcion="Agencia despachante coordinó apertura de contenedor para aforo físico mañana 08:30.",
-            visible_cliente=True,
-            fecha_hora=ahora - timedelta(hours=5),
-        )
-        HitoSeguimiento.objects.create(
-            envio=env_2,
-            usuario=operador,
-            modulo=ModuloHito.FINANZAS,
-            origen_hito=OrigenHito.MANUAL,
-            descripcion="Nota interna: validar devolución de garantía de contenedor al retornar a Arica.",
-            visible_cliente=False,
-            fecha_hora=ahora - timedelta(hours=4),
-        )
+            # 2.2 EntregadoPOD + Factura Pagada (ferreind, R-ARI-ORU -> Posta Oruro ORU-B01)
+            env_pod_pagada, fac_pagada, vj_pagada, t_arr_2 = self._completar_viaje_con_levante(
+                cliente=cli_ferreind,
+                ruta_codigo="R-ARI-ORU",
+                modalidad=ModalidadCarga.FCL,
+                dias_atras=6,
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_pod_pagada,
+                bahia=self.bahias["ORU-B01"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
+                peso_bascula_kg=env_pod_pagada.peso_kg,
+                bultos_recibidos=env_pod_pagada.cantidad_bultos,
+                precinto_intacto=True,
+                observaciones="Recepción conforme en Posta Oruro.",
+                fecha_hora=t_arr_2 + timedelta(hours=2),
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_pod_pagada,
+                bahia=self.bahias["ORU-B01"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_OUT_POD,
+                receptor_entrega=f"{self.fake.name()} · CI {self.rng.randint(3000000, 8999999)} OR",
+                ruta_comprobante_entrega=_pdf_demo(
+                    f"pod_{env_pod_pagada.id_envio}.pdf",
+                    f"LogiCorp - Comprobante POD {env_pod_pagada.codigo_seguimiento}",
+                ),
+                observaciones="Despacho cerrado con POD.",
+                fecha_hora=t_arr_2 + timedelta(hours=10),
+            )
+            fac_pagada.refresh_from_db()
+            fac_pagada.estado_cobro = EstadoCobroFactura.PAGADA
+            fac_pagada.referencia_pago = f"TRANSF-BNB-{self.ahora.year}-{self.rng.randint(10000, 99999)}"
+            fac_pagada.save(update_fields=["estado_cobro", "referencia_pago"])
 
-        # Alertas adicionales para cubrir severidades Baja y Media y estado resuelta=True
-        Alerta.objects.create(
-            envio=env_6,
-            viaje=vj_5,
-            resuelta_por=operador,
-            tipo_alerta=TipoAlerta.DEMORA_ADUANA,
-            severidad=SeveridadAlerta.MEDIA,
-            titulo="Observación documental resuelta en Pasto Grande",
-            mensaje="Se solicitó aclaración de certificado de origen en DEX-2026-0389.",
-            latitud=Decimal("-17.781000"),
-            longitud=Decimal("-67.175000"),
-            resuelta=True,
-            motivo_resolucion="Certificado regularizado y levante obtenido.",
-            resuelta_en=ahora - timedelta(days=5, hours=18),
-            fecha_hora=ahora - timedelta(days=6),
-        )
-        Alerta.objects.create(
-            envio=env_5,
-            viaje=vj_4,
-            tipo_alerta=TipoAlerta.DETENCION_PROLONGADA,
-            severidad=SeveridadAlerta.BAJA,
-            titulo="Parada técnica preventiva reportada",
-            mensaje="Conductor reportó revisión preventiva de neumáticos en tramo RN-4.",
-            latitud=Decimal("-17.401246"),
-            longitud=Decimal("-66.167568"),
-            resuelta=False,
-            fecha_hora=ahora - timedelta(minutes=25),
-        )
+            # Alerta resuelta (severidad Media) sobre este envío histórico
+            nodo_adu_oru = self.cat["geocercas"]["ADU-ORU-PG"]
+            Alerta.objects.create(
+                envio=env_pod_pagada,
+                viaje=vj_pagada,
+                resuelta_por=self.operador,
+                tipo_alerta=TipoAlerta.DEMORA_ADUANA,
+                severidad=SeveridadAlerta.MEDIA,
+                titulo="Observación documental resuelta en Aduana Oruro",
+                mensaje=self.fake.sentence(nb_words=11),
+                latitud=nodo_adu_oru.latitud_centro,
+                longitud=nodo_adu_oru.longitud_centro,
+                resuelta=True,
+                motivo_resolucion="Documentación regularizada y levante emitido.",
+                resuelta_en=t_arr_2 - timedelta(hours=2),
+                fecha_hora=t_arr_2 - timedelta(hours=8),
+            )
 
-    # ------------------------------------------------------------------
-    # 4. Estados comerciales post-operación (Pausado y Baja) con auditoría
-    # ------------------------------------------------------------------
-    with contexto_auditoria(admin.id_usuario, "Saldo vencido pendiente de conciliación financiera."):
-        for clave in ("distsur", "minera"):
-            cli = clientes[clave]
-            cli.estado = EstadoCliente.PAUSADO
-            cli.save(update_fields=["estado"])
+            # 2.3 EnAlmacen (R-ARI-LPB -> CFS El Alto B-02, listo para Check-out POD)
+            env_almacen, _, _, t_arr_3 = self._completar_viaje_con_levante(
+                cliente=activos_gen[0],
+                ruta_codigo="R-ARI-LPB",
+                modalidad=ModalidadCarga.LCL,
+                dias_atras=4,
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_almacen,
+                bahia=self.bahias["B-02"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
+                peso_bascula_kg=env_almacen.peso_kg,
+                bultos_recibidos=env_almacen.cantidad_bultos,
+                precinto_intacto=True,
+                observaciones="Carga recibida en bahía CFS El Alto.",
+                fecha_hora=t_arr_3 + timedelta(hours=2),
+            )
 
-    with contexto_auditoria(admin.id_usuario, "Cierre definitivo de operaciones comerciales."):
-        cli_baja = clientes["baja_demo"]
-        cli_baja.estado = EstadoCliente.BAJA
-        cli_baja.save(update_fields=["estado"])
+            # 2.4 Cuarentena (R-ARI-LPB -> CFS El Alto Q-01 con precinto violado)
+            env_cuarentena, _, _, t_arr_4 = self._completar_viaje_con_levante(
+                cliente=activos_gen[1],
+                ruta_codigo="R-ARI-LPB",
+                modalidad=ModalidadCarga.LCL,
+                dias_atras=3,
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_cuarentena,
+                bahia=self.bahias["Q-01"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_DESTINO,
+                peso_bascula_kg=env_cuarentena.peso_kg,
+                bultos_recibidos=env_cuarentena.cantidad_bultos,
+                precinto_intacto=False,
+                observaciones="Precinto violado detectado en recepción CFS El Alto.",
+                fecha_hora=t_arr_4 + timedelta(hours=2),
+            )
 
-    # ------------------------------------------------------------------
-    # 5. Sincronizar secuencias de códigos mediante procedimiento almacenado
-    # ------------------------------------------------------------------
-    with connection.cursor() as cursor:
-        cursor.execute("CALL sp_sincronizar_secuencias_codigos();")
+            # 2.5 LiberadoAduana (R-ARI-SRZ -> finalizado, en cola de destino CFS Santa Cruz)
+            self._completar_viaje_con_levante(
+                cliente=activos_gen[2],
+                ruta_codigo="R-ARI-SRZ",
+                modalidad=ModalidadCarga.LCL,
+                dias_atras=2,
+            )
 
-    return {
-        "solicitudes": solicitudes,
-        "envios": envios,
-        "viajes": viajes,
-    }
+        # ------------------------------------------------------------------
+        # 3. Viajes En Ruta activos (5 viajes consistentes con GPS y Aduana)
+        # ------------------------------------------------------------------
+        with contexto_auditoria(self.operador.id_usuario, "Despacho de viajes activos en ruta"):
+            # 3.1 RetenidoAduana (Canal Rojo + Detención prolongada) - andina FCL R-ARI-LPB
+            _, env_rojo, _ = self._consolidar_envio(
+                cliente=cli_andina,
+                ruta_codigo="R-ARI-LPB",
+                modalidad=ModalidadCarga.FCL,
+                fecha_creacion=self.ahora - timedelta(days=3),
+            )
+            t_sal = self.ahora - timedelta(days=2)
+            vj_rojo = self._iniciar_viaje(
+                ruta_codigo="R-ARI-LPB",
+                modalidad=ModalidadCarga.FCL,
+                envios_lote=[env_rojo],
+                fecha_salida=t_sal,
+            )
+            nodos_lpb = self.ruta_nodos["R-ARI-LPB"]
+            PuntoGps.objects.create(
+                viaje=vj_rojo,
+                latitud=nodos_lpb[1].latitud_centro,
+                longitud=nodos_lpb[1].longitud_centro,
+                velocidad_kmh=Decimal("50.00"),
+                marca_tiempo=self.ahora - timedelta(hours=28),
+            )
+            # Dos reportes en frontera con velocidad 0 (>30 min) -> DetencionProlongada + Tramite DIM
+            frontera_tqm = nodos_lpb[2]
+            PuntoGps.objects.create(
+                viaje=vj_rojo,
+                latitud=frontera_tqm.latitud_centro,
+                longitud=frontera_tqm.longitud_centro,
+                velocidad_kmh=Decimal("0.00"),
+                marca_tiempo=self.ahora - timedelta(hours=20),
+            )
+            PuntoGps.objects.create(
+                viaje=vj_rojo,
+                latitud=frontera_tqm.latitud_centro,
+                longitud=frontera_tqm.longitud_centro,
+                velocidad_kmh=Decimal("0.00"),
+                marca_tiempo=self.ahora - timedelta(hours=19, minutes=10),
+            )
+            tramite_rojo = TramiteAduanero.objects.get(envio=env_rojo)
+            tramite_rojo.canal = CanalAduana.ROJO
+            tramite_rojo.estado = EstadoTramiteAduana.OBSERVADO
+            tramite_rojo.observaciones = "Inspección física requerida en complejo fronterizo."
+            tramite_rojo.save()
+
+            DocumentoEnvio.objects.create(
+                envio=env_rojo,
+                subido_por=self.cli_andina_usr,
+                tipo=TipoDocumentoEnvio.DOC_CLIENTE,
+                nombre_archivo=f"PackingList_{env_rojo.codigo_seguimiento}.pdf",
+                ruta_archivo=_pdf_demo(
+                    f"packing_{env_rojo.id_envio}.pdf",
+                    f"LogiCorp - Packing List {env_rojo.codigo_seguimiento}",
+                ),
+                visible_cliente=True,
+            )
+            GastoImprevisto.objects.create(
+                envio=env_rojo,
+                registrado_por=self.operador,
+                concepto="Estadía por inspección física en frontera",
+                monto_usd=Decimal(str(self.rng.randrange(180, 340, 20))),
+                es_facturable_cliente=True,
+                ruta_respaldo=_pdf_demo(
+                    f"respaldo_estadia_{env_rojo.id_envio}.pdf",
+                    f"LogiCorp - Respaldo Estadia {env_rojo.codigo_seguimiento}",
+                ),
+                fecha_hora=self.ahora - timedelta(hours=14),
+            )
+            GastoImprevisto.objects.create(
+                envio=env_rojo,
+                registrado_por=self.operador,
+                concepto="Viático adicional de conductor en frontera",
+                monto_usd=Decimal(str(self.rng.randrange(60, 120, 10))),
+                es_facturable_cliente=False,
+                fecha_hora=self.ahora - timedelta(hours=12),
+            )
+            HitoSeguimiento.objects.create(
+                envio=env_rojo,
+                usuario=self.operador,
+                modulo=ModuloHito.ADUANAS,
+                origen_hito=OrigenHito.MANUAL,
+                descripcion="Agencia despachante coordinó apertura de unidad para aforo físico.",
+                visible_cliente=True,
+                fecha_hora=self.ahora - timedelta(hours=5),
+            )
+            HitoSeguimiento.objects.create(
+                envio=env_rojo,
+                usuario=self.operador,
+                modulo=ModuloHito.FINANZAS,
+                origen_hito=OrigenHito.MANUAL,
+                descripcion="Nota interna: validar devolución de garantía de contenedor.",
+                visible_cliente=False,
+                fecha_hora=self.ahora - timedelta(hours=4),
+            )
+
+            # 3.2 EnTransito LCL (2 envíos consolidados en R-IQQ-ORU + desvío BloqueoVial)
+            _, env_lcl_1, _ = self._consolidar_envio(
+                cliente=activos_gen[3],
+                ruta_codigo="R-IQQ-ORU",
+                modalidad=ModalidadCarga.LCL,
+                fecha_creacion=self.ahora - timedelta(days=2),
+                max_peso=Decimal("9500"),
+            )
+            _, env_lcl_2, _ = self._consolidar_envio(
+                cliente=activos_gen[4],
+                ruta_codigo="R-IQQ-ORU",
+                modalidad=ModalidadCarga.LCL,
+                fecha_creacion=self.ahora - timedelta(days=2),
+                max_peso=Decimal("9500"),
+            )
+            vj_lcl = self._iniciar_viaje(
+                ruta_codigo="R-IQQ-ORU",
+                modalidad=ModalidadCarga.LCL,
+                envios_lote=[env_lcl_1, env_lcl_2],
+                fecha_salida=self.ahora - timedelta(days=1, hours=6),
+            )
+            # Punto intermedio antes de Pisiga con desvío > 15 km para disparar BloqueoVial
+            PuntoGps.objects.create(
+                viaje=vj_lcl,
+                latitud=Decimal("-19.650000"),
+                longitud=Decimal("-69.850000"),
+                velocidad_kmh=Decimal("44.00"),
+                marca_tiempo=self.ahora - timedelta(minutes=20),
+            )
+
+            # 3.3 EnTransito FCL (R-ARI-SRZ) + alerta Baja preventiva
+            _, env_srz, _ = self._consolidar_envio(
+                cliente=activos_gen[5],
+                ruta_codigo="R-ARI-SRZ",
+                modalidad=ModalidadCarga.FCL,
+                fecha_creacion=self.ahora - timedelta(days=2, hours=8),
+            )
+            vj_srz = self._iniciar_viaje(
+                ruta_codigo="R-ARI-SRZ",
+                modalidad=ModalidadCarga.FCL,
+                envios_lote=[env_srz],
+                fecha_salida=self.ahora - timedelta(days=1, hours=10),
+            )
+            # Punto intermedio entre Puerto Arica y Tambo Quemado (aún en tránsito)
+            PuntoGps.objects.create(
+                viaje=vj_srz,
+                latitud=Decimal("-18.380000"),
+                longitud=Decimal("-69.720000"),
+                velocidad_kmh=Decimal("56.00"),
+                marca_tiempo=self.ahora - timedelta(minutes=15),
+            )
+            Alerta.objects.create(
+                envio=env_srz,
+                viaje=vj_srz,
+                tipo_alerta=TipoAlerta.DETENCION_PROLONGADA,
+                severidad=SeveridadAlerta.BAJA,
+                titulo="Parada técnica preventiva reportada",
+                mensaje="Revisión preventiva de neumáticos antes de ascenso a frontera.",
+                latitud=Decimal("-18.380000"),
+                longitud=Decimal("-69.720000"),
+                resuelta=False,
+                fecha_hora=self.ahora - timedelta(minutes=25),
+            )
+
+            # 3.4 EnAduana Importacion (DIM, Pendiente, En Transito Aduanero) + doc interno OTRO
+            _, env_adu_dim, _ = self._consolidar_envio(
+                cliente=activos_gen[0],
+                ruta_codigo="R-ARI-ORU",
+                modalidad=ModalidadCarga.LCL,
+                fecha_creacion=self.ahora - timedelta(days=2, hours=4),
+            )
+            vj_adu_dim = self._iniciar_viaje(
+                ruta_codigo="R-ARI-ORU",
+                modalidad=ModalidadCarga.LCL,
+                envios_lote=[env_adu_dim],
+                fecha_salida=self.ahora - timedelta(days=1, hours=4),
+            )
+            frontera_oru = self.ruta_nodos["R-ARI-ORU"][2]  # FR-TQM-CHG
+            PuntoGps.objects.create(
+                viaje=vj_adu_dim,
+                latitud=frontera_oru.latitud_centro,
+                longitud=frontera_oru.longitud_centro,
+                velocidad_kmh=Decimal("18.00"),
+                marca_tiempo=self.ahora - timedelta(hours=3),
+            )
+            DocumentoEnvio.objects.create(
+                envio=env_adu_dim,
+                subido_por=self.operador,
+                tipo=TipoDocumentoEnvio.OTRO,
+                nombre_archivo=f"HojaRuta_Interna_{env_adu_dim.codigo_seguimiento}.pdf",
+                ruta_archivo=_pdf_demo(
+                    f"hoja_ruta_{env_adu_dim.id_envio}.pdf",
+                    f"LogiCorp - Hoja de Ruta Interna {env_adu_dim.codigo_seguimiento}",
+                ),
+                visible_cliente=False,
+            )
+
+            # 3.5 EnAduana Exportacion (DEX, Amarillo, En Recinto) con Check-in Origen -> Salida a Ruta
+            _, env_adu_dex, _ = self._consolidar_envio(
+                cliente=activos_gen[1],
+                ruta_codigo="R-ORU-IQQ",
+                modalidad=ModalidadCarga.FCL,
+                fecha_creacion=self.ahora - timedelta(days=2, hours=2),
+            )
+            # Check-in Origen en Posta Oruro (origen real de R-ORU-IQQ); al iniciar viaje el trigger crea 'Salida a Ruta'
+            MovimientoAlmacen.objects.create(
+                envio=env_adu_dex,
+                bahia=self.bahias["ORU-B01"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_ORIGEN,
+                peso_bascula_kg=env_adu_dex.peso_kg,
+                bultos_recibidos=env_adu_dex.cantidad_bultos,
+                precinto_intacto=True,
+                observaciones="Verificación en origen antes de despacho exportación.",
+                fecha_hora=self.ahora - timedelta(days=1, hours=14),
+            )
+            vj_adu_dex = self._iniciar_viaje(
+                ruta_codigo="R-ORU-IQQ",
+                modalidad=ModalidadCarga.FCL,
+                envios_lote=[env_adu_dex],
+                fecha_salida=self.ahora - timedelta(days=1, hours=2),
+            )
+            frontera_psg = self.ruta_nodos["R-ORU-IQQ"][1]  # FR-PSG-COL
+            PuntoGps.objects.create(
+                viaje=vj_adu_dex,
+                latitud=frontera_psg.latitud_centro,
+                longitud=frontera_psg.longitud_centro,
+                velocidad_kmh=Decimal("15.00"),
+                marca_tiempo=self.ahora - timedelta(hours=2),
+            )
+            tramite_dex = TramiteAduanero.objects.get(envio=env_adu_dex)
+            tramite_dex.canal = CanalAduana.AMARILLO
+            tramite_dex.estado = EstadoTramiteAduana.EN_RECINTO
+            tramite_dex.observaciones = "Aforo documental DEX en verificación."
+            tramite_dex.save()
+
+        # ------------------------------------------------------------------
+        # 4. Pre-viaje: Registrado, VerificadoOrigen (en Viaje Programado), EnPausa, Cancelado
+        # ------------------------------------------------------------------
+        with contexto_auditoria(self.operador.id_usuario, "Órdenes en preparación y viajes programados"):
+            # 4.1 Registrados (importación para andina + exportación)
+            self._consolidar_envio(
+                cliente=cli_andina,
+                ruta_codigo="R-ARI-LPB",
+                modalidad=ModalidadCarga.FCL,
+                fecha_creacion=self.ahora - timedelta(hours=18),
+            )
+            self._consolidar_envio(
+                cliente=activos_gen[2],
+                ruta_codigo="R-LPB-ARI",
+                modalidad=ModalidadCarga.FCL,
+                fecha_creacion=self.ahora - timedelta(hours=8),
+            )
+
+            # 4.2 VerificadoOrigen (exportación desde CFS El Alto B-03 y B-04 -> asignados a Viaje Programado LCL)
+            _, env_ver_1, _ = self._consolidar_envio(
+                cliente=cli_andina,
+                ruta_codigo="R-LPB-ARI",
+                modalidad=ModalidadCarga.LCL,
+                fecha_creacion=self.ahora - timedelta(hours=14),
+                max_peso=Decimal("9500"),
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_ver_1,
+                bahia=self.bahias["B-03"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_ORIGEN,
+                peso_bascula_kg=env_ver_1.peso_kg,
+                bultos_recibidos=env_ver_1.cantidad_bultos,
+                precinto_intacto=True,
+                observaciones="Verificado en CFS El Alto para exportación LCL.",
+                fecha_hora=self.ahora - timedelta(hours=10),
+            )
+            _, env_ver_2, _ = self._consolidar_envio(
+                cliente=activos_gen[3],
+                ruta_codigo="R-LPB-ARI",
+                modalidad=ModalidadCarga.LCL,
+                fecha_creacion=self.ahora - timedelta(hours=13),
+                max_peso=Decimal("9500"),
+            )
+            MovimientoAlmacen.objects.create(
+                envio=env_ver_2,
+                bahia=self.bahias["B-04"],
+                registrado_por=self.almacen,
+                tipo_movimiento=TipoMovimientoAlmacen.CHECK_IN_ORIGEN,
+                peso_bascula_kg=env_ver_2.peso_kg,
+                bultos_recibidos=env_ver_2.cantidad_bultos,
+                precinto_intacto=True,
+                observaciones="Verificado en CFS El Alto, listo para embarque.",
+                fecha_hora=self.ahora - timedelta(hours=9),
+            )
+            peso_prog = env_ver_1.peso_kg + env_ver_2.peso_kg
+            vj_prog = Viaje.objects.create(
+                ruta=self.rutas["R-LPB-ARI"],
+                camion=self._tomar_camion_disponible(peso_prog),
+                conductor=self._tomar_conductor(),
+                modalidad=ModalidadCarga.LCL,
+                nro_crt=self._siguiente_crt(),
+                nro_mic_dta=self._siguiente_mic(),
+                fecha_salida=self.ahora + timedelta(hours=12),
+                estado=EstadoViaje.PROGRAMADO,
+            )
+            vj_prog.refresh_from_db()
+            env_ver_1.viaje = vj_prog
+            env_ver_1.save(update_fields=["viaje"])
+            env_ver_2.viaje = vj_prog
+            env_ver_2.save(update_fields=["viaje"])
+            self.viajes.append(vj_prog)
+
+            # 4.3 EnPausa (sin viaje asignado)
+            _, env_pausa, _ = self._consolidar_envio(
+                cliente=activos_gen[4],
+                ruta_codigo="R-ARI-LPB",
+                modalidad=ModalidadCarga.LCL,
+                fecha_creacion=self.ahora - timedelta(hours=11),
+            )
+            env_pausa.estado = EstadoEnvio.EN_PAUSA
+            env_pausa.save(update_fields=["estado"])
+
+            # 4.4 Cancelado + Factura Anulada (sin viaje asignado)
+            _, env_canc, fac_canc = self._consolidar_envio(
+                cliente=activos_gen[5],
+                ruta_codigo="R-ANT-ORU",
+                modalidad=ModalidadCarga.FCL,
+                fecha_creacion=self.ahora - timedelta(days=4),
+            )
+            env_canc.estado = EstadoEnvio.CANCELADO
+            env_canc.save(update_fields=["estado"])
+            fac_canc.estado_cobro = EstadoCobroFactura.ANULADA
+            fac_canc.motivo_estado = "Orden cancelada por desistimiento comercial antes de despacho."
+            fac_canc.save(update_fields=["estado_cobro", "motivo_estado"])
+
+            # 4.5 Viaje Cancelado (con motivo obligatorio)
+            vj_canc = Viaje.objects.create(
+                ruta=self.rutas["R-IQQ-SRZ"],
+                camion=self._tomar_camion_disponible(Decimal("20000")),
+                conductor=self._tomar_conductor(),
+                modalidad=ModalidadCarga.LCL,
+                nro_crt=self._siguiente_crt(),
+                nro_mic_dta=self._siguiente_mic(),
+                fecha_salida=self.ahora - timedelta(days=3),
+                estado=EstadoViaje.PROGRAMADO,
+            )
+            vj_canc.refresh_from_db()
+            vj_canc.estado = EstadoViaje.CANCELADO
+            vj_canc.motivo_cancelacion = "Reprogramado por cierre temporal de paso fronterizo."
+            vj_canc.save(update_fields=["estado", "motivo_cancelacion"])
+            self.viajes.append(vj_canc)
+
+        # ------------------------------------------------------------------
+        # 5. Estados comerciales post-operación (Pausado y Baja)
+        # ------------------------------------------------------------------
+        with contexto_auditoria(self.admin.id_usuario, "Saldo vencido pendiente de conciliación financiera."):
+            for cli in pausados:
+                cli.estado = EstadoCliente.PAUSADO
+                cli.save(update_fields=["estado"])
+
+        with contexto_auditoria(self.admin.id_usuario, "Cierre definitivo de operaciones comerciales."):
+            cliente_baja.estado = EstadoCliente.BAJA
+            cliente_baja.save(update_fields=["estado"])
+
+        # ------------------------------------------------------------------
+        # 6. Sincronizar secuencias de códigos mediante procedimiento almacenado
+        # ------------------------------------------------------------------
+        with connection.cursor() as cursor:
+            cursor.execute("CALL sp_sincronizar_secuencias_codigos();")
+
+        return {
+            "solicitudes": self.solicitudes,
+            "envios": self.envios,
+            "viajes": self.viajes,
+        }
+
+
+def poblar_operaciones(cat: dict, *, seed: int = 2026) -> dict[str, list]:
+    """Ejecuta el generador operativo determinista."""
+    return GeneradorOperaciones(cat, seed=seed).ejecutar()

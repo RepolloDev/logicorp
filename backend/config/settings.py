@@ -2,6 +2,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -12,6 +14,10 @@ SECRET_KEY = os.environ.get(
     "django-insecure-logicorp-local-dev-key",
 )
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in {"1", "true", "yes"}
+
+# La SECRET_KEY también firma los JWT: en producción no puede ser la de desarrollo.
+if not DEBUG and SECRET_KEY.startswith("django-insecure"):
+    raise ImproperlyConfigured("Define DJANGO_SECRET_KEY en .env antes de usar DJANGO_DEBUG=False.")
 ALLOWED_HOSTS = [
     h.strip()
     for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
@@ -25,7 +31,7 @@ INSTALLED_APPS = [
     "pgtrigger",
     "django_pgviews",
     "logicorp",
-    "autenticacion",
+    "api",
     "seed",
 ]
 
@@ -53,6 +59,7 @@ DATABASES = {
         "PASSWORD": os.environ.get("DB_PASSWORD", "postgres"),
         "HOST": os.environ.get("DB_HOST", "127.0.0.1"),
         "PORT": os.environ.get("DB_PORT", "5432"),
+        "ATOMIC_REQUESTS": True,
         "CONN_MAX_AGE": DB_CONN_MAX_AGE,
         "DISABLE_SERVER_SIDE_CURSORS": DB_CONN_MAX_AGE == 0,
         "OPTIONS": {
@@ -118,9 +125,21 @@ CORS_ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "x-auth-retried",
+    "x-audit-reason",
+    "x-gps-api-key",
+)
+
+CORS_EXPOSE_HEADERS = [
+    "Content-Disposition",
+]
+
 REST_FRAMEWORK = {
+    "EXCEPTION_HANDLER": "api.core.exceptions.manejador_excepciones",
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "autenticacion.jwt.LogicorpJWTAuthentication",
+        "api.auth.jwt.LogicorpJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",

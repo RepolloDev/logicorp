@@ -1,13 +1,13 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import type { Cliente } from "@api/index";
 import AlertBanner from "@components/ui/AlertBanner";
 import StatusChip from "@components/ui/StatusChip";
-import type { ClienteResumen } from "@data/types";
 import { CLIENT_STATUS_META } from "@lib/status";
 
 interface Props {
-  clientes: ClienteResumen[];
+  clientes: Cliente[];
   selectedClientId: number | null;
-  onSelect: (client: ClienteResumen | null) => void;
+  onSelect: (client: Cliente | null) => void;
   inputId?: string;
   label?: string;
   warningMessage?: string;
@@ -22,7 +22,7 @@ export default function ClientSelector(props: Props) {
   let inputRef: HTMLInputElement | undefined;
 
   const selectedClient = createMemo(
-    () => props.clientes.find((c) => c.id === props.selectedClientId) ?? null,
+    () => props.clientes.find((c) => c.id_cliente === props.selectedClientId) ?? null,
   );
 
   const filteredClients = createMemo(() => {
@@ -30,19 +30,19 @@ export default function ClientSelector(props: Props) {
     if (!term) return props.clientes;
     return props.clientes.filter(
       (c) =>
-        c.razonSocial.toLowerCase().includes(term) ||
-        c.nitRut.toLowerCase().includes(term) ||
-        c.correoContacto.toLowerCase().includes(term),
+        c.razon_social.toLowerCase().includes(term) ||
+        c.nit_rut.toLowerCase().includes(term) ||
+        (c.correo_contacto ?? "").toLowerCase().includes(term),
     );
   });
 
   const displayValue = () => {
     if (open()) return query();
     const sel = selectedClient();
-    return sel ? `${sel.razonSocial} · NIT ${sel.nitRut}` : query();
+    return sel ? `${sel.razon_social} · NIT ${sel.nit_rut}` : query();
   };
 
-  const selectClient = (cli: ClienteResumen) => {
+  const selectClient = (cli: Cliente) => {
     props.onSelect(cli);
     setQuery("");
     setOpen(false);
@@ -148,13 +148,14 @@ export default function ClientSelector(props: Props) {
                       >
                         <div class="max" style={{ "min-inline-size": "0" }}>
                           <div class="bold small-text lc-truncate">
-                            {cli.razonSocial}
+                            {cli.razon_social}
                           </div>
                           <div
                             class="small-text lc-truncate"
                             style={{ opacity: "0.72" }}
                           >
-                            NIT {cli.nitRut} · {cli.telefono}
+                            NIT {cli.nit_rut}
+                            {cli.telefono ? ` · ${cli.telefono}` : ""}
                           </div>
                         </div>
                         <StatusChip
@@ -206,7 +207,7 @@ export default function ClientSelector(props: Props) {
                       style={{ "flex-wrap": "wrap", gap: "var(--lc-space-2)" }}
                     >
                       <span class="bold small-text lc-truncate">
-                        {cli().razonSocial}
+                        {cli().razon_social}
                       </span>
                       <StatusChip
                         label={meta().label}
@@ -218,8 +219,9 @@ export default function ClientSelector(props: Props) {
                       class="small-text lc-truncate"
                       style={{ opacity: "0.78" }}
                     >
-                      NIT {cli().nitRut} · {cli().telefono} ·{" "}
-                      {cli().correoContacto}
+                      NIT {cli().nit_rut}
+                      {cli().telefono ? ` · ${cli().telefono}` : ""}
+                      {cli().correo_contacto ? ` · ${cli().correo_contacto}` : ""}
                     </div>
                     <Show when={cli().direccion}>
                       <div

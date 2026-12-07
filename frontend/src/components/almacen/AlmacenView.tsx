@@ -1,4 +1,20 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
+import {
+  api,
+  ApiError,
+  type AlmacenColas,
+  type BahiaAlmacen,
+  type ColaAlmacenItem,
+  type EstadoBahia,
+} from "@api/index";
 import AlertBanner from "@components/ui/AlertBanner";
 import ConfirmModal from "@components/ui/ConfirmModal";
 import EmptyState from "@components/ui/EmptyState";
@@ -11,13 +27,6 @@ import PdfDropzone from "@components/ui/PdfDropzone";
 import ReasonModal from "@components/ui/ReasonModal";
 import RightDrawer from "@components/ui/RightDrawer";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type {
-  AlmacenColas,
-  BahiaResumen,
-  BahiaStatus,
-  EnvioResumen,
-} from "@data/types";
 import { formatKg } from "@lib/format";
 import { BAHIA_STATUS_META, ENVIO_STATUS_META } from "@lib/status";
 import {
@@ -28,11 +37,11 @@ import {
 } from "@stores/index";
 
 interface Props {
-  initialBahias: BahiaResumen[];
-  initialColas: AlmacenColas;
+  initialBahias?: BahiaAlmacen[];
+  initialColas?: AlmacenColas;
 }
 
-type StatusFilter = "Todas" | BahiaStatus;
+type StatusFilter = "Todas" | EstadoBahia;
 type QueueTab = "origen" | "destino";
 
 const STATUS_FILTERS: StatusFilter[] = [
@@ -48,16 +57,25 @@ const DEFAULT_RECINTOS = [
   "CFS Santa Cruz",
 ];
 
+const EMPTY_COLAS: AlmacenColas = {
+  recepcion_origen: [],
+  arribos_destino: [],
+};
+
 export default function AlmacenView(props: Props) {
   const user = useState(sessionStore);
   const activeDrawer = useState(catalogDrawerStore);
 
-  const [bahias, setBahias] = createSignal<BahiaResumen[]>(
-    () => props.initialBahias,
+  const [bahias, setBahias] = createSignal<BahiaAlmacen[]>(
+    () => props.initialBahias ?? [],
   );
   const [colas, setColas] = createSignal<AlmacenColas>(
-    () => props.initialColas,
+    () => props.initialColas ?? EMPTY_COLAS,
   );
+  const [loading, setLoading] = createSignal(
+    () => (props.initialBahias?.length ?? 0) === 0,
+  );
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
   // Filtros principales
   const [recintoFilter, setRecintoFilter] = createSignal<string>("Todos");
@@ -66,7 +84,7 @@ export default function AlmacenView(props: Props) {
   const [queueTab, setQueueTab] = createSignal<QueueTab>("origen");
 
   // Drawer Crear / Editar Bahía CFS
-  const [editingBahia, setEditingBahia] = createSignal<BahiaResumen | null>(
+  const [editingBahia, setEditingBahia] = createSignal<BahiaAlmacen | null>(
     null,
   );
   const [bahiaRecinto, setBahiaRecinto] = createSignal("CFS El Alto");
@@ -75,7 +93,7 @@ export default function AlmacenView(props: Props) {
   const [bahiaSaving, setBahiaSaving] = createSignal(false);
 
   // Modal Eliminar Bahía (solo Libre)
-  const [deleteTarget, setDeleteTarget] = createSignal<BahiaResumen | null>(
+  const [deleteTarget, setDeleteTarget] = createSignal<BahiaAlmacen | null>(
     null,
   );
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
@@ -83,7 +101,7 @@ export default function AlmacenView(props: Props) {
 
   // Modal Check-in (Origen / Destino)
   const [checkInTarget, setCheckInTarget] = createSignal<{
-    envio: EnvioResumen;
+    envio: ColaAlmacenItem;
     etapa: "origen" | "destino";
   } | null>(null);
   const [checkInBahiaId, setCheckInBahiaId] = createSignal<string>("");
@@ -96,7 +114,7 @@ export default function AlmacenView(props: Props) {
 
   // Modal Resolver Cuarentena
   const [quarantineBahia, setQuarantineBahia] =
-    createSignal<BahiaResumen | null>(null);
+    createSignal<BahiaAlmacen | null>(null);
   const [quarantineResolution, setQuarantineResolution] = createSignal<
     "liberar" | "cancelar"
   >("liberar");
@@ -107,7 +125,7 @@ export default function AlmacenView(props: Props) {
   const [quarantineBusy, setQuarantineBusy] = createSignal(false);
 
   // Modal Check-out + POD
-  const [checkOutBahia, setCheckOutBahia] = createSignal<BahiaResumen | null>(
+  const [checkOutBahia, setCheckOutBahia] = createSignal<BahiaAlmacen | null>(
     null,
   );
   const [receptorPod, setReceptorPod] = createSignal("");
@@ -115,9 +133,36 @@ export default function AlmacenView(props: Props) {
   const [checkOutError, setCheckOutError] = createSignal<string | null>(null);
   const [checkOutBusy, setCheckOutBusy] = createSignal(false);
 
-  const canOperate = createMemo(() =>
-    ["admin", "operador_almacen"].includes(user().rol),
-  );
+  const refreshAll = async () => {
+    setLoadError(null);
+    try {
+      const [nextBahias, nextColas] = await Promise.all([
+        api.almacen.listarBahias(),
+        api.almacen.obtenerColas(),
+      ]);
+      setBahias(nextBahias);
+      setColas(nextColas);
+    } catch (err) {
+      setLoadError(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo cargar la información del almacén CFS.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  onSettled(() => {
+    void refreshAll();
+  });
+
+  const canOperate = createMemo(() => {
+    const current = user();
+    return Boolean(
+      current && ["admin", "operador_almacen"].includes(current.rol),
+    );
+  });
 
   const bahiaDrawerOpen = createMemo(
     () => activeDrawer() === "bahia" || Boolean(editingBahia()),
@@ -125,7 +170,7 @@ export default function AlmacenView(props: Props) {
 
   const recintos = createMemo(() => {
     const set = new Set<string>(DEFAULT_RECINTOS);
-    for (const b of bahias()) set.add(b.recinto);
+    for (const b of bahias()) set.add(b.recinto_cfs);
     return Array.from(set);
   });
 
@@ -137,7 +182,7 @@ export default function AlmacenView(props: Props) {
     const list =
       recintoFilter() === "Todos"
         ? bahias()
-        : bahias().filter((b) => b.recinto === recintoFilter());
+        : bahias().filter((b) => b.recinto_cfs === recintoFilter());
     return {
       Todas: list.length,
       Libre: list.filter((b) => b.estado === "Libre").length,
@@ -147,7 +192,7 @@ export default function AlmacenView(props: Props) {
   });
 
   const pendingCheckInCount = createMemo(
-    () => colas().recepcionOrigen.length + colas().arribosDestino.length,
+    () => colas().recepcion_origen.length + colas().arribos_destino.length,
   );
 
   const kpis = createMemo<KpiItem[]>(() => [
@@ -184,10 +229,10 @@ export default function AlmacenView(props: Props) {
     const st = statusFilter();
     const q = query().trim().toLowerCase();
     return bahias().filter((b) => {
-      if (rec !== "Todos" && b.recinto !== rec) return false;
+      if (rec !== "Todos" && b.recinto_cfs !== rec) return false;
       if (st !== "Todas" && b.estado !== st) return false;
       if (!q) return true;
-      return `${b.codigo} ${b.recinto} ${b.envioCodigo ?? ""} ${b.clienteNombre ?? ""} ${b.motivoCuarentena ?? ""}`
+      return `${b.codigo_bahia} ${b.recinto_cfs} ${b.codigo_seguimiento ?? ""} ${b.cliente_nombre ?? ""} ${b.motivo_cuarentena ?? ""}`
         .toLowerCase()
         .includes(q);
     });
@@ -206,33 +251,24 @@ export default function AlmacenView(props: Props) {
     if (
       Number.isFinite(peso) &&
       peso > 0 &&
-      target.envio.pesoKg > 0 &&
-      Math.abs(peso - target.envio.pesoKg) / target.envio.pesoKg > 0.05
+      target.envio.peso_kg > 0 &&
+      Math.abs(peso - target.envio.peso_kg) / target.envio.peso_kg > 0.05
     ) {
       reasons.push(
-        `Diferencia de peso > 5% (${formatKg(peso, true)} kg báscula vs ${formatKg(target.envio.pesoKg, true)} kg declarados)`,
+        `Diferencia de peso > 5% (${formatKg(peso, true)} kg báscula vs ${formatKg(target.envio.peso_kg, true)} kg declarados)`,
       );
     }
     if (
       Number.isFinite(bultos) &&
       bultos > 0 &&
-      bultos !== target.envio.bultos
+      bultos !== target.envio.cantidad_bultos
     ) {
       reasons.push(
-        `Conteo de bultos distinto (${bultos} recibidos vs ${target.envio.bultos} declarados)`,
+        `Conteo de bultos distinto (${bultos} recibidos vs ${target.envio.cantidad_bultos} declarados)`,
       );
     }
     return reasons;
   });
-
-  const refreshAll = async () => {
-    const [nextBahias, nextColas] = await Promise.all([
-      dataMiddleware.almacen.listBahias(),
-      dataMiddleware.almacen.colas(),
-    ]);
-    setBahias(nextBahias);
-    setColas(nextColas);
-  };
 
   // --- Handlers Bahía CFS ---
   const closeBahiaDrawer = () => {
@@ -243,10 +279,10 @@ export default function AlmacenView(props: Props) {
     setBahiaError(null);
   };
 
-  const openEditBahia = (b: BahiaResumen) => {
+  const openEditBahia = (b: BahiaAlmacen) => {
     setEditingBahia(b);
-    setBahiaRecinto(b.recinto);
-    setBahiaCodigo(b.codigo);
+    setBahiaRecinto(b.recinto_cfs);
+    setBahiaCodigo(b.codigo_bahia);
     setBahiaError(null);
   };
 
@@ -257,15 +293,15 @@ export default function AlmacenView(props: Props) {
     try {
       const edit = editingBahia();
       if (edit) {
-        await dataMiddleware.almacen.editarBahia(edit.id, {
-          recinto: bahiaRecinto(),
-          codigo: bahiaCodigo(),
+        await api.almacen.actualizarBahia(edit.id_bahia, {
+          recinto_cfs: bahiaRecinto(),
+          codigo_bahia: bahiaCodigo().trim(),
         });
         notify(`Bahía ${bahiaCodigo().toUpperCase()} actualizada.`, "primary");
       } else {
-        await dataMiddleware.almacen.crearBahia({
-          recinto: bahiaRecinto(),
-          codigo: bahiaCodigo(),
+        await api.almacen.crearBahia({
+          recinto_cfs: bahiaRecinto(),
+          codigo_bahia: bahiaCodigo().trim(),
         });
         notify(
           `Bahía ${bahiaCodigo().toUpperCase()} creada en ${bahiaRecinto()}.`,
@@ -276,7 +312,7 @@ export default function AlmacenView(props: Props) {
       closeBahiaDrawer();
     } catch (err) {
       setBahiaError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo guardar la bahía.",
       );
@@ -291,13 +327,13 @@ export default function AlmacenView(props: Props) {
     setDeleteError(null);
     setDeleting(true);
     try {
-      await dataMiddleware.almacen.eliminarBahia(target.id);
+      await api.almacen.eliminarBahia(target.id_bahia);
       await refreshAll();
       setDeleteTarget(null);
-      notify(`Bahía ${target.codigo} eliminada.`, "primary");
+      notify(`Bahía ${target.codigo_bahia} eliminada.`, "primary");
     } catch (err) {
       setDeleteError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo eliminar la bahía.",
       );
@@ -307,11 +343,11 @@ export default function AlmacenView(props: Props) {
   };
 
   // --- Handlers Check-in ---
-  const openCheckIn = (envio: EnvioResumen, etapa: "origen" | "destino") => {
+  const openCheckIn = (envio: ColaAlmacenItem, etapa: "origen" | "destino") => {
     setCheckInTarget({ envio, etapa });
-    setCheckInBahiaId(freeBahias()[0] ? String(freeBahias()[0].id) : "");
-    setPesoBascula(String(envio.pesoKg));
-    setBultosRecibidos(String(envio.bultos));
+    setCheckInBahiaId(freeBahias()[0] ? String(freeBahias()[0].id_bahia) : "");
+    setPesoBascula(String(envio.peso_kg));
+    setBultosRecibidos(String(envio.cantidad_bultos));
     setPrecintoIntacto(true);
     setCheckInObs("");
     setCheckInError(null);
@@ -329,34 +365,35 @@ export default function AlmacenView(props: Props) {
     }
     setCheckInBusy(true);
     try {
-      const res = await dataMiddleware.almacen.registrarCheckIn({
-        id_envio: target.envio.id,
+      const res = await api.almacen.checkIn({
+        id_envio: target.envio.id_envio,
         id_bahia: bahiaId,
-        etapa: target.etapa,
+        tipo_movimiento:
+          target.etapa === "origen" ? "Check-in Origen" : "Check-in Destino",
         peso_bascula_kg: Number(pesoBascula()),
         bultos_recibidos: Number(bultosRecibidos()),
         precinto_intacto: precintoIntacto(),
-        observaciones: checkInObs(),
+        observaciones: checkInObs().trim() || null,
       });
       await refreshAll();
       setCheckInTarget(null);
       if (res.cuarentena) {
         notify(
-          `${target.envio.codigo} derivado automáticamente a Cuarentena.`,
+          `${target.envio.codigo_seguimiento} derivado automáticamente a Cuarentena.`,
           "error",
           5000,
         );
       } else {
         notify(
           target.etapa === "origen"
-            ? `${target.envio.codigo} verificado en origen y listo para viaje.`
-            : `${target.envio.codigo} ingresado en almacén destino.`,
+            ? `${target.envio.codigo_seguimiento} verificado en origen y listo para viaje.`
+            : `${target.envio.codigo_seguimiento} ingresado en almacén destino.`,
           "primary",
         );
       }
     } catch (err) {
       setCheckInError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo registrar el Check-in.",
       );
@@ -366,7 +403,7 @@ export default function AlmacenView(props: Props) {
   };
 
   // --- Handlers Cuarentena ---
-  const openQuarantineModal = (b: BahiaResumen) => {
+  const openQuarantineModal = (b: BahiaAlmacen) => {
     setQuarantineBahia(b);
     setQuarantineResolution("liberar");
     setQuarantineMotivo("");
@@ -375,23 +412,23 @@ export default function AlmacenView(props: Props) {
 
   const handleResolveQuarantine = async (motivo: string) => {
     const b = quarantineBahia();
-    if (!b || !b.envioId) return;
+    if (!b || !b.id_envio) return;
     setQuarantineError(null);
     setQuarantineBusy(true);
     try {
-      const res = await dataMiddleware.almacen.resolverCuarentena(b.envioId, {
+      const res = await api.almacen.resolverCuarentena(b.id_envio, {
         resolucion: quarantineResolution(),
         motivo: motivo.trim(),
       });
       await refreshAll();
       setQuarantineBahia(null);
       notify(
-        `Cuarentena resuelta: ${b.envioCodigo} pasó a ${res.nuevoEstado}.`,
+        `Cuarentena resuelta: ${b.codigo_seguimiento ?? res.envio.codigo_seguimiento} pasó a ${res.envio.estado}.`,
         "primary",
       );
     } catch (err) {
       setQuarantineError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo resolver la cuarentena.",
       );
@@ -401,7 +438,7 @@ export default function AlmacenView(props: Props) {
   };
 
   // --- Handlers Check-out + POD ---
-  const openCheckOutModal = (b: BahiaResumen) => {
+  const openCheckOutModal = (b: BahiaAlmacen) => {
     setCheckOutBahia(b);
     setReceptorPod("");
     setPodFile(null);
@@ -411,7 +448,7 @@ export default function AlmacenView(props: Props) {
   const handleSubmitCheckOut = async (event: SubmitEvent) => {
     event.preventDefault();
     const b = checkOutBahia();
-    if (!b || !b.envioId) return;
+    if (!b || !b.id_envio) return;
     setCheckOutError(null);
     if (!b.levantado) {
       setCheckOutError(
@@ -419,29 +456,39 @@ export default function AlmacenView(props: Props) {
       );
       return;
     }
-    if (!podFile()) {
+    const receptor = receptorPod().trim();
+    if (!receptor) {
+      setCheckOutError("Ingresa el nombre completo del receptor.");
+      return;
+    }
+    const file = podFile();
+    if (!file) {
       setCheckOutError(
-        "Debes adjuntar el comprobante POD firmado (PDF o imagen).",
+        "El comprobante de entrega POD firmado (PDF o imagen) es obligatorio.",
       );
       return;
     }
     setCheckOutBusy(true);
     try {
-      const res = await dataMiddleware.almacen.registrarCheckOutPod({
-        id_envio: b.envioId,
-        receptor_pod: receptorPod(),
-        comprobante_pod: podFile(),
+      const res = await api.almacen.checkOut({
+        id_envio: b.id_envio,
+        id_bahia: b.id_bahia,
+        receptor_entrega: receptor,
+        comprobante_entrega: file,
       });
       await refreshAll();
       setCheckOutBahia(null);
+      const facturaText = res.factura?.numero_factura
+        ? ` Factura ${res.factura.numero_factura} emitida.`
+        : "";
       notify(
-        `Entrega POD registrada para ${res.envioCodigo}. Factura ${res.numeroFactura} emitida.`,
+        `Entrega POD registrada para ${res.envio.codigo_seguimiento}.${facturaText}`,
         "primary",
         4500,
       );
     } catch (err) {
       setCheckOutError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo completar el Check-out POD.",
       );
@@ -452,6 +499,10 @@ export default function AlmacenView(props: Props) {
 
   return (
     <div class="lc-stack">
+      <Show when={loadError()}>
+        {(msg) => <AlertBanner tone="error" message={msg()} />}
+      </Show>
+
       {/* KPIs de almacén */}
       <KpiStrip items={kpis()} columns={4} />
 
@@ -502,7 +553,7 @@ export default function AlmacenView(props: Props) {
               </h6>
               <Show when={!canOperate()}>
                 <StatusChip
-                  label="Solo lectura (Gerencia)"
+                  label="Solo lectura"
                   toneClass="surface-container-highest"
                   size="sm"
                 />
@@ -510,247 +561,276 @@ export default function AlmacenView(props: Props) {
             </div>
 
             <Show
-              when={filteredBahias().length > 0}
+              when={!loading()}
               fallback={
-                <article class="no-elevate border small-round surface-container-lowest">
-                  <EmptyState
-                    icon="warehouse"
-                    title="No hay bahías que coincidan con el filtro"
-                    description="Cambia el recinto o crea una nueva bahía CFS desde el botón superior."
-                  />
+                <article class="no-elevate border small-round padding surface-container-lowest">
+                  <div class="center-align small-text">
+                    Cargando bahías CFS...
+                  </div>
                 </article>
               }
             >
-              <div
-                style={{
-                  display: "grid",
-                  "grid-template-columns":
-                    "repeat(auto-fill, minmax(18rem, 1fr))",
-                  gap: "0.85rem",
-                }}
+              <Show
+                when={filteredBahias().length > 0}
+                fallback={
+                  <article class="no-elevate border small-round surface-container-lowest">
+                    <EmptyState
+                      icon="warehouse"
+                      title="No hay bahías que coincidan con el filtro"
+                      description="Cambia el recinto o crea una nueva bahía CFS desde el botón superior."
+                    />
+                  </article>
+                }
               >
-                <For each={filteredBahias()}>
-                  {(bahia) => {
-                    const bahiaMeta = BAHIA_STATUS_META[bahia.estado];
-                    return (
-                      <article
-                        class={{
-                          "no-elevate": true,
-                          border: true,
-                          "error-border": bahia.estado === "Cuarentena",
-                          "small-round": true,
-                          padding: true,
-                          "surface-container-lowest": true,
-                          "no-margin": true,
-                        }}
-                        style={{
-                          display: "flex",
-                          "flex-direction": "column",
-                          gap: "0.65rem",
-                        }}
-                      >
-                        {/* Cabecera de la bahía */}
-                        <div
-                          class="row small-space"
-                          style={{ "justify-content": "space-between" }}
+                <div
+                  style={{
+                    display: "grid",
+                    "grid-template-columns":
+                      "repeat(auto-fill, minmax(18rem, 1fr))",
+                    gap: "0.85rem",
+                  }}
+                >
+                  <For each={filteredBahias()}>
+                    {(bahia) => {
+                      const bahiaMeta = BAHIA_STATUS_META[bahia.estado];
+                      const resumenCarga = () => {
+                        const parts: string[] = [];
+                        if (bahia.peso_kg !== null) {
+                          parts.push(`${formatKg(bahia.peso_kg, true)} kg`);
+                        }
+                        if (bahia.cantidad_bultos !== null) {
+                          parts.push(`${bahia.cantidad_bultos} bultos`);
+                        }
+                        return parts.join(" · ");
+                      };
+
+                      return (
+                        <article
+                          class={{
+                            "no-elevate": true,
+                            border: true,
+                            "error-border": bahia.estado === "Cuarentena",
+                            "small-round": true,
+                            padding: true,
+                            "surface-container-lowest": true,
+                            "no-margin": true,
+                          }}
+                          style={{
+                            display: "flex",
+                            "flex-direction": "column",
+                            gap: "0.65rem",
+                          }}
                         >
-                          <div>
-                            <div class="row small-space">
-                              <span
-                                class="bold"
-                                style={{ "font-size": "1.05rem" }}
+                          {/* Cabecera de la bahía */}
+                          <div
+                            class="row small-space"
+                            style={{ "justify-content": "space-between" }}
+                          >
+                            <div>
+                              <div class="row small-space">
+                                <span
+                                  class="bold"
+                                  style={{ "font-size": "1.05rem" }}
+                                >
+                                  {bahia.codigo_bahia}
+                                </span>
+                                <StatusChip
+                                  label={bahiaMeta.label}
+                                  toneClass={bahiaMeta.toneClass}
+                                  size="sm"
+                                />
+                              </div>
+                              <div
+                                class="small-text"
+                                style={{ opacity: "0.72" }}
                               >
-                                {bahia.codigo}
-                              </span>
-                              <StatusChip
-                                label={bahiaMeta.label}
-                                toneClass={bahiaMeta.toneClass}
-                                size="sm"
-                              />
+                                {bahia.recinto_cfs}
+                              </div>
                             </div>
-                            <div
-                              class="small-text"
-                              style={{ opacity: "0.72" }}
-                            >
-                              {bahia.recinto}
-                            </div>
+
+                            <Show when={canOperate() && bahia.estado === "Libre"}>
+                              <div
+                                class="row no-space"
+                                style={{ gap: "0.15rem" }}
+                              >
+                                <button
+                                  type="button"
+                                  class="circle transparent small no-margin"
+                                  title="Editar bahía"
+                                  onClick={() => openEditBahia(bahia)}
+                                >
+                                  <i>edit</i>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="circle transparent small error-text no-margin"
+                                  title="Eliminar bahía"
+                                  onClick={() => {
+                                    setDeleteError(null);
+                                    setDeleteTarget(bahia);
+                                  }}
+                                >
+                                  <i>delete</i>
+                                </button>
+                              </div>
+                            </Show>
                           </div>
 
-                          <Show when={canOperate() && bahia.estado === "Libre"}>
-                            <div class="row no-space" style={{ gap: "0.15rem" }}>
-                              <button
-                                type="button"
-                                class="circle transparent small no-margin"
-                                title="Editar bahía"
-                                onClick={() => openEditBahia(bahia)}
+                          {/* Cuerpo según estado */}
+                          <Show
+                            when={bahia.codigo_seguimiento}
+                            fallback={
+                              <div
+                                class="border small-round small-padding surface-container-low small-text"
+                                style={{ opacity: "0.78" }}
                               >
-                                <i>edit</i>
-                              </button>
-                              <button
-                                type="button"
-                                class="circle transparent small error-text no-margin"
-                                title="Eliminar bahía"
-                                onClick={() => {
-                                  setDeleteError(null);
-                                  setDeleteTarget(bahia);
-                                }}
-                              >
-                                <i>delete</i>
-                              </button>
-                            </div>
-                          </Show>
-                        </div>
-
-                        {/* Cuerpo según estado */}
-                        <Show
-                          when={bahia.envioCodigo}
-                          fallback={
-                            <div
-                              class="border small-round small-padding surface-container-low small-text"
-                              style={{ opacity: "0.78" }}
-                            >
-                              Espacio disponible en muelle para recepción de
-                              origen o arribo de carretera.
-                            </div>
-                          }
-                        >
-                          <div
-                            class="border small-round small-padding surface-container-low"
-                            style={{
-                              display: "flex",
-                              "flex-direction": "column",
-                              gap: "0.3rem",
-                            }}
+                                Espacio disponible en muelle para recepción de
+                                origen o arribo de carretera.
+                              </div>
+                            }
                           >
                             <div
-                              class="row small-space"
-                              style={{ "justify-content": "space-between" }}
-                            >
-                              <a
-                                href={
-                                  bahia.envioId
-                                    ? `/envios/${bahia.envioId}`
-                                    : "/envios"
-                                }
-                                class="bold primary-text"
-                                style={{ "text-decoration": "none" }}
-                              >
-                                {bahia.envioCodigo}
-                              </a>
-                              <Show when={bahia.envioEstado}>
-                                {(st) => {
-                                  const envMeta = ENVIO_STATUS_META[st()];
-                                  return (
-                                    <StatusChip
-                                      label={envMeta.label}
-                                      toneClass={envMeta.toneClass}
-                                      size="sm"
-                                    />
-                                  );
-                                }}
-                              </Show>
-                            </div>
-                            <div class="small-text bold">
-                              {bahia.clienteNombre}
-                            </div>
-                            <div
-                              class="small-text"
-                              style={{ opacity: "0.78" }}
-                            >
-                              {bahia.resumenCarga}
-                            </div>
-                          </div>
-
-                          {/* Caso 1: VerificadoOrigen */}
-                          <Show when={bahia.envioEstado === "VerificadoOrigen"}>
-                            <div
-                              class="row small-space"
-                              style={{
-                                "justify-content": "space-between",
-                                "flex-wrap": "wrap",
-                              }}
-                            >
-                              <span class="small-text bold tertiary-text">
-                                Listo para despacho (Viajes)
-                              </span>
-                              <a
-                                href="/viajes"
-                                class="button border small small-round no-margin"
-                              >
-                                <i>route</i>
-                                <span>Ir a Viajes</span>
-                              </a>
-                            </div>
-                          </Show>
-
-                          {/* Caso 2: EnAlmacen -> Check-out + POD */}
-                          <Show when={bahia.envioEstado === "EnAlmacen"}>
-                            <div
+                              class="border small-round small-padding surface-container-low"
                               style={{
                                 display: "flex",
                                 "flex-direction": "column",
-                                gap: "0.45rem",
+                                gap: "0.3rem",
                               }}
                             >
-                              <div class="row small-space">
-                                <i
-                                  class={
-                                    bahia.levantado
-                                      ? "small primary-text"
-                                      : "small error-text"
+                              <div
+                                class="row small-space"
+                                style={{ "justify-content": "space-between" }}
+                              >
+                                <a
+                                  href={
+                                    bahia.id_envio
+                                      ? `/envios/${bahia.id_envio}`
+                                      : "/envios"
                                   }
+                                  class="bold primary-text"
+                                  style={{ "text-decoration": "none" }}
                                 >
-                                  {bahia.levantado ? "verified" : "gpp_bad"}
-                                </i>
-                                <span
-                                  class={`small-text bold ${bahia.levantado ? "primary-text" : "error-text"}`}
-                                >
-                                  {bahia.levantado
-                                    ? "Levante aduanero vigente"
-                                    : "Sin levante aduanero"}
-                                </span>
+                                  {bahia.codigo_seguimiento}
+                                </a>
+                                <Show when={bahia.envio_estado}>
+                                  {(st) => {
+                                    const envMeta = ENVIO_STATUS_META[st()];
+                                    return (
+                                      <StatusChip
+                                        label={envMeta.label}
+                                        toneClass={envMeta.toneClass}
+                                        size="sm"
+                                      />
+                                    );
+                                  }}
+                                </Show>
                               </div>
+                              <div class="small-text bold">
+                                {bahia.cliente_nombre}
+                              </div>
+                              <Show when={resumenCarga()}>
+                                <div
+                                  class="small-text"
+                                  style={{ opacity: "0.78" }}
+                                >
+                                  {resumenCarga()}
+                                </div>
+                              </Show>
+                            </div>
+
+                            {/* Caso 1: VerificadoOrigen */}
+                            <Show
+                              when={bahia.envio_estado === "VerificadoOrigen"}
+                            >
+                              <div
+                                class="row small-space"
+                                style={{
+                                  "justify-content": "space-between",
+                                  "flex-wrap": "wrap",
+                                }}
+                              >
+                                <span class="small-text bold tertiary-text">
+                                  Listo para despacho (Viajes)
+                                </span>
+                                <a
+                                  href="/viajes"
+                                  class="button border small small-round no-margin"
+                                >
+                                  <i>route</i>
+                                  <span>Ir a Viajes</span>
+                                </a>
+                              </div>
+                            </Show>
+
+                            {/* Caso 2: EnAlmacen -> Check-out + POD */}
+                            <Show when={bahia.envio_estado === "EnAlmacen"}>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  "flex-direction": "column",
+                                  gap: "0.45rem",
+                                }}
+                              >
+                                <div class="row small-space">
+                                  <i
+                                    class={
+                                      bahia.levantado
+                                        ? "small primary-text"
+                                        : "small error-text"
+                                    }
+                                  >
+                                    {bahia.levantado ? "verified" : "gpp_bad"}
+                                  </i>
+                                  <span
+                                    class={`small-text bold ${bahia.levantado ? "primary-text" : "error-text"}`}
+                                  >
+                                    {bahia.levantado
+                                      ? "Levante aduanero vigente"
+                                      : "Sin levante aduanero"}
+                                  </span>
+                                </div>
+                                <Show when={canOperate()}>
+                                  <button
+                                    type="button"
+                                    class="primary small small-round responsive no-margin"
+                                    onClick={() => openCheckOutModal(bahia)}
+                                  >
+                                    <i>assignment_turned_in</i>
+                                    <span>Check-out + POD</span>
+                                  </button>
+                                </Show>
+                              </div>
+                            </Show>
+
+                            {/* Caso 3: Cuarentena */}
+                            <Show when={bahia.estado === "Cuarentena"}>
+                              <AlertBanner
+                                tone="error"
+                                icon="warning"
+                                title="Motivo"
+                                message={
+                                  bahia.motivo_cuarentena ||
+                                  "Incidencia detectada en báscula / precinto."
+                                }
+                              />
                               <Show when={canOperate()}>
                                 <button
                                   type="button"
-                                  class="primary small small-round responsive no-margin"
-                                  onClick={() => openCheckOutModal(bahia)}
+                                  class="border error-border error-text small small-round responsive no-margin"
+                                  onClick={() => openQuarantineModal(bahia)}
                                 >
-                                  <i>assignment_turned_in</i>
-                                  <span>Check-out + POD</span>
+                                  <i>rule</i>
+                                  <span>Resolver cuarentena</span>
                                 </button>
                               </Show>
-                            </div>
-                          </Show>
-
-                          {/* Caso 3: Cuarentena */}
-                          <Show when={bahia.estado === "Cuarentena"}>
-                            <AlertBanner
-                              tone="error"
-                              icon="warning"
-                              title="Motivo"
-                              message={
-                                bahia.motivoCuarentena ||
-                                "Incidencia detectada en báscula / precinto."
-                              }
-                            />
-                            <Show when={canOperate()}>
-                              <button
-                                type="button"
-                                class="border error-border error-text small small-round responsive no-margin"
-                                onClick={() => openQuarantineModal(bahia)}
-                              >
-                                <i>rule</i>
-                                <span>Resolver cuarentena</span>
-                              </button>
                             </Show>
                           </Show>
-                        </Show>
-                      </article>
-                    );
-                  }}
-                </For>
-              </div>
+                        </article>
+                      );
+                    }}
+                  </For>
+                </div>
+              </Show>
             </Show>
           </div>
         </div>
@@ -772,7 +852,7 @@ export default function AlmacenView(props: Props) {
                 aria-selected={queueTab() === "origen" ? "true" : "false"}
                 onClick={() => setQueueTab("origen")}
               >
-                <span>Origen ({colas().recepcionOrigen.length})</span>
+                <span>Origen ({colas().recepcion_origen.length})</span>
               </a>
               <a
                 role="tab"
@@ -780,7 +860,7 @@ export default function AlmacenView(props: Props) {
                 aria-selected={queueTab() === "destino" ? "true" : "false"}
                 onClick={() => setQueueTab("destino")}
               >
-                <span>Arribos ({colas().arribosDestino.length})</span>
+                <span>Arribos ({colas().arribos_destino.length})</span>
               </a>
             </div>
 
@@ -795,7 +875,7 @@ export default function AlmacenView(props: Props) {
               <Switch>
                 <Match when={queueTab() === "origen"}>
                   <Show
-                    when={colas().recepcionOrigen.length > 0}
+                    when={colas().recepcion_origen.length > 0}
                     fallback={
                       <EmptyState
                         compact
@@ -804,74 +884,7 @@ export default function AlmacenView(props: Props) {
                       />
                     }
                   >
-                    <For each={colas().recepcionOrigen}>
-                      {(envio) => (
-                        <article class="no-elevate border small-round small-padding surface-container-low no-margin">
-                          <div
-                            class="row small-space"
-                            style={{ "justify-content": "space-between" }}
-                          >
-                            <a
-                              href={`/envios/${envio.id}`}
-                              class="bold primary-text"
-                              style={{ "text-decoration": "none" }}
-                            >
-                              {envio.codigo}
-                            </a>
-                            <StatusChip
-                              label={envio.modalidad}
-                              toneClass="secondary-container"
-                              size="sm"
-                            />
-                          </div>
-                          <div class="small-text bold">
-                            {envio.clienteNombre}
-                          </div>
-                          <div
-                            class="small-text"
-                            style={{
-                              opacity: "0.75",
-                              "margin-block-end": "0.55rem",
-                            }}
-                          >
-                            {envio.rutaCodigo} ·{" "}
-                            {formatKg(envio.pesoKg, true)} kg · {envio.bultos}{" "}
-                            bultos
-                          </div>
-                          <Show when={canOperate()}>
-                            <button
-                              type="button"
-                              class="primary small small-round responsive no-margin"
-                              disabled={freeBahias().length === 0}
-                              title={
-                                freeBahias().length === 0
-                                  ? "No hay bahías libres disponibles"
-                                  : "Registrar recepción física en origen"
-                              }
-                              onClick={() => openCheckIn(envio, "origen")}
-                            >
-                              <i>login</i>
-                              <span>Check-in Origen</span>
-                            </button>
-                          </Show>
-                        </article>
-                      )}
-                    </For>
-                  </Show>
-                </Match>
-
-                <Match when={queueTab() === "destino"}>
-                  <Show
-                    when={colas().arribosDestino.length > 0}
-                    fallback={
-                      <EmptyState
-                        compact
-                        icon="local_shipping"
-                        title="No hay arribos de carretera pendientes de ingreso."
-                      />
-                    }
-                  >
-                    <For each={colas().arribosDestino}>
+                    <For each={colas().recepcion_origen}>
                       {(envio) => {
                         const envioMeta = ENVIO_STATUS_META[envio.estado];
                         return (
@@ -881,34 +894,20 @@ export default function AlmacenView(props: Props) {
                               style={{ "justify-content": "space-between" }}
                             >
                               <a
-                                href={`/envios/${envio.id}`}
+                                href={`/envios/${envio.id_envio}`}
                                 class="bold primary-text"
                                 style={{ "text-decoration": "none" }}
                               >
-                                {envio.codigo}
+                                {envio.codigo_seguimiento}
                               </a>
-                              <div
-                                class="row no-space"
-                                style={{ gap: "0.25rem" }}
-                              >
-                                <Show when={envio.viajeCodigo}>
-                                  {(v) => (
-                                    <StatusChip
-                                      label={v()}
-                                      toneClass="primary-container"
-                                      size="sm"
-                                    />
-                                  )}
-                                </Show>
-                                <StatusChip
-                                  label={envioMeta.label}
-                                  toneClass={envioMeta.toneClass}
-                                  size="sm"
-                                />
-                              </div>
+                              <StatusChip
+                                label={envioMeta.label}
+                                toneClass={envioMeta.toneClass}
+                                size="sm"
+                              />
                             </div>
                             <div class="small-text bold">
-                              {envio.clienteNombre}
+                              {envio.cliente_nombre}
                             </div>
                             <div
                               class="small-text"
@@ -917,9 +916,79 @@ export default function AlmacenView(props: Props) {
                                 "margin-block-end": "0.55rem",
                               }}
                             >
-                              {envio.rutaCodigo} ·{" "}
-                              {formatKg(envio.pesoKg, true)} kg · {envio.bultos}{" "}
-                              bultos
+                              {envio.ruta_codigo} ·{" "}
+                              {formatKg(envio.peso_kg, true)} kg ·{" "}
+                              {envio.cantidad_bultos} bultos
+                            </div>
+                            <Show when={canOperate()}>
+                              <button
+                                type="button"
+                                class="primary small small-round responsive no-margin"
+                                disabled={freeBahias().length === 0}
+                                title={
+                                  freeBahias().length === 0
+                                    ? "No hay bahías libres disponibles"
+                                    : "Registrar recepción física en origen"
+                                }
+                                onClick={() => openCheckIn(envio, "origen")}
+                              >
+                                <i>login</i>
+                                <span>Check-in Origen</span>
+                              </button>
+                            </Show>
+                          </article>
+                        );
+                      }}
+                    </For>
+                  </Show>
+                </Match>
+
+                <Match when={queueTab() === "destino"}>
+                  <Show
+                    when={colas().arribos_destino.length > 0}
+                    fallback={
+                      <EmptyState
+                        compact
+                        icon="local_shipping"
+                        title="No hay arribos de carretera pendientes de ingreso."
+                      />
+                    }
+                  >
+                    <For each={colas().arribos_destino}>
+                      {(envio) => {
+                        const envioMeta = ENVIO_STATUS_META[envio.estado];
+                        return (
+                          <article class="no-elevate border small-round small-padding surface-container-low no-margin">
+                            <div
+                              class="row small-space"
+                              style={{ "justify-content": "space-between" }}
+                            >
+                              <a
+                                href={`/envios/${envio.id_envio}`}
+                                class="bold primary-text"
+                                style={{ "text-decoration": "none" }}
+                              >
+                                {envio.codigo_seguimiento}
+                              </a>
+                              <StatusChip
+                                label={envioMeta.label}
+                                toneClass={envioMeta.toneClass}
+                                size="sm"
+                              />
+                            </div>
+                            <div class="small-text bold">
+                              {envio.cliente_nombre}
+                            </div>
+                            <div
+                              class="small-text"
+                              style={{
+                                opacity: "0.75",
+                                "margin-block-end": "0.55rem",
+                              }}
+                            >
+                              {envio.ruta_codigo} · {envio.destino} ·{" "}
+                              {formatKg(envio.peso_kg, true)} kg ·{" "}
+                              {envio.cantidad_bultos} bultos
                             </div>
                             <Show when={canOperate()}>
                               <button
@@ -955,7 +1024,7 @@ export default function AlmacenView(props: Props) {
         onClose={closeBahiaDrawer}
         title={
           editingBahia()
-            ? `Editar bahía ${editingBahia()!.codigo}`
+            ? `Editar bahía ${editingBahia()!.codigo_bahia}`
             : "Nueva bahía CFS"
         }
         subtitle="Administra los espacios temporales de muelle por recinto"
@@ -1034,7 +1103,7 @@ export default function AlmacenView(props: Props) {
         open={Boolean(deleteTarget())}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDeleteBahia}
-        title={`Eliminar bahía ${deleteTarget()?.codigo ?? ""}`}
+        title={`Eliminar bahía ${deleteTarget()?.codigo_bahia ?? ""}`}
         subtitle="Solo se pueden eliminar bahías en estado Libre."
         confirmLabel="Eliminar"
         confirmIcon="delete"
@@ -1045,8 +1114,9 @@ export default function AlmacenView(props: Props) {
         width="28rem"
       >
         <p class="small-text no-margin">
-          ¿Confirmas eliminar la bahía <strong>{deleteTarget()?.codigo}</strong>{" "}
-          de <strong>{deleteTarget()?.recinto}</strong>?
+          ¿Confirmas eliminar la bahía{" "}
+          <strong>{deleteTarget()?.codigo_bahia}</strong> de{" "}
+          <strong>{deleteTarget()?.recinto_cfs}</strong>?
         </p>
       </ConfirmModal>
 
@@ -1056,7 +1126,7 @@ export default function AlmacenView(props: Props) {
         onClose={() => setCheckInTarget(null)}
         title={
           checkInTarget()
-            ? `${checkInTarget()!.etapa === "origen" ? "Check-in Origen" : "Check-in Destino"} · ${checkInTarget()!.envio.codigo}`
+            ? `${checkInTarget()!.etapa === "origen" ? "Check-in Origen" : "Check-in Destino"} · ${checkInTarget()!.envio.codigo_seguimiento}`
             : "Registrar Check-in"
         }
         subtitle="Verificación física en báscula, conteo de bultos y control de precinto"
@@ -1110,13 +1180,13 @@ export default function AlmacenView(props: Props) {
 
               <article class="no-elevate border small-round small-padding surface-container-low">
                 <div class="small-text bold">
-                  {target().envio.clienteNombre} · {target().envio.rutaCodigo}
+                  {target().envio.cliente_nombre} · {target().envio.ruta_codigo}
                 </div>
                 <div class="small-text" style={{ opacity: "0.78" }}>
                   Declarado:{" "}
-                  <strong>{formatKg(target().envio.pesoKg, true)} kg</strong> ·{" "}
-                  <strong>{target().envio.bultos} bultos</strong> (
-                  {target().envio.modalidad})
+                  <strong>{formatKg(target().envio.peso_kg, true)} kg</strong> ·{" "}
+                  <strong>{target().envio.cantidad_bultos} bultos</strong> ·
+                  Destino {target().envio.destino}
                 </div>
               </article>
 
@@ -1130,8 +1200,8 @@ export default function AlmacenView(props: Props) {
                 >
                   <For each={freeBahias()}>
                     {(b) => (
-                      <option value={String(b.id)}>
-                        {b.codigo} · {b.recinto}
+                      <option value={String(b.id_bahia)}>
+                        {b.codigo_bahia} · {b.recinto_cfs}
                       </option>
                     )}
                   </For>
@@ -1256,8 +1326,8 @@ export default function AlmacenView(props: Props) {
         onClose={() => setQuarantineBahia(null)}
         onSubmit={handleResolveQuarantine}
         formId="form-resolver-cuarentena"
-        title={`Resolver cuarentena · ${quarantineBahia()?.envioCodigo ?? ""}`}
-        subtitle={`Bahía ${quarantineBahia()?.codigo ?? ""} (${quarantineBahia()?.recinto ?? ""})`}
+        title={`Resolver cuarentena · ${quarantineBahia()?.codigo_seguimiento ?? ""}`}
+        subtitle={`Bahía ${quarantineBahia()?.codigo_bahia ?? ""} (${quarantineBahia()?.recinto_cfs ?? ""})`}
         motivo={quarantineMotivo()}
         onMotivoChange={setQuarantineMotivo}
         motivoLabel="Motivo de resolución (auditoría) *"
@@ -1274,7 +1344,7 @@ export default function AlmacenView(props: Props) {
               icon="warning"
               title="Motivo de cuarentena"
               message={
-                quarantineBahia()?.motivoCuarentena ||
+                quarantineBahia()?.motivo_cuarentena ||
                 "Incidencia detectada en báscula / precinto."
               }
             />
@@ -1316,7 +1386,7 @@ export default function AlmacenView(props: Props) {
       <Modal
         open={Boolean(checkOutBahia())}
         onClose={() => setCheckOutBahia(null)}
-        title={`Check-out y POD · ${checkOutBahia()?.envioCodigo ?? ""}`}
+        title={`Check-out y POD · ${checkOutBahia()?.codigo_seguimiento ?? ""}`}
         subtitle="Entrega final al cliente y emisión automática de factura"
         width="34rem"
         footer={
@@ -1368,10 +1438,10 @@ export default function AlmacenView(props: Props) {
                     <div class="small-text">
                       El envío no cuenta con estado{" "}
                       <strong>Liberado / Levante</strong> (actual:{" "}
-                      {b().tramiteAduanaEstado ?? "Sin trámite"}). Regulariza el
-                      expediente aduanero antes de entregar.
+                      {b().tramite_aduana_estado ?? "Sin trámite"}). Regulariza
+                      el expediente aduanero antes de entregar.
                     </div>
-                    <Show when={b().envioId}>
+                    <Show when={b().id_envio}>
                       {(eid) => (
                         <div style={{ "margin-block-start": "0.5rem" }}>
                           <a
@@ -1415,18 +1485,21 @@ export default function AlmacenView(props: Props) {
               </div>
 
               <PdfDropzone
-                label="Arrastra el comprobante POD firmado (PDF o imagen)"
-                helper="o haz clic para seleccionar el documento de entrega (máx. 5 MB)"
+                label="Comprobante POD firmado (PDF o imagen) *"
+                helper="Obligatorio: arrastra o selecciona el comprobante de entrega firmado (máx. 5 MB)"
                 file={podFile()}
                 accept=".pdf,application/pdf,image/*"
                 maxSizeMb={5}
                 disabled={!b().levantado}
-                onChange={(file) => setPodFile(file)}
+                onChange={(file) => {
+                  setPodFile(file);
+                  if (file) setCheckOutError(null);
+                }}
               />
 
               <div class="small-text" style={{ opacity: "0.75" }}>
                 Al confirmar el Check-out POD se liberará la bahía{" "}
-                <strong>{b().codigo}</strong>, el envío pasará a{" "}
+                <strong>{b().codigo_bahia}</strong>, el envío pasará a{" "}
                 <strong>EntregadoPOD</strong> y se emitirá automáticamente su{" "}
                 <strong>Factura</strong>.
               </div>

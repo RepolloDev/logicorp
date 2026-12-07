@@ -7,10 +7,9 @@ import {
   onSettled,
   Show,
 } from "solid-js";
+import { api, type Geocerca, type Ruta } from "@api/index";
 import LogisticsLiveMap from "@components/map/LogisticsLiveMap";
 import StatusChip from "@components/ui/StatusChip";
-import { dataMiddleware } from "@data/index";
-import type { Geocerca, Ruta } from "@data/types";
 import { formatUsd } from "@lib/format";
 
 interface Props {
@@ -48,11 +47,11 @@ export default function RouteSelector(props: Props) {
   );
 
   onSettled(() => {
-    void dataMiddleware.rutas
-      .geocercas()
+    void api.catalogos.geocercas
+      .listar()
       .then((list) => setLoadedGeocercas(list))
       .catch(() => {
-        // El mapa sintetiza marcadores desde ruta.coordenadas si no hay geocercas
+        // El mapa sintetiza marcadores desde puntos_ruta_json si no hay geocercas
       });
   });
 
@@ -78,7 +77,7 @@ export default function RouteSelector(props: Props) {
         }
         return;
       }
-      const match = props.rutas.find((r) => r.id === id);
+      const match = props.rutas.find((r) => r.id_ruta === id);
       if (match) {
         setOrigin(match.origen);
         setDestination(match.destino);
@@ -89,12 +88,6 @@ export default function RouteSelector(props: Props) {
     },
   );
 
-  // Qué lado está actualmente restringido por la selección del otro input:
-  // - Al inicio (anchor === null): ambos muestran todas las opciones.
-  // - Si el usuario eligió Origen (anchor === "origin"): Origen mantiene todas las opciones,
-  //   y Destino queda limitado a los destinos conectados con ese Origen.
-  // - Si el usuario eligió Destino (anchor === "destination"): Destino mantiene todas las opciones,
-  //   y Origen queda limitado a los orígenes conectados con ese Destino.
   const isOriginRestricted = createMemo(
     () => anchor() === "destination" && Boolean(destination()),
   );
@@ -172,12 +165,9 @@ export default function RouteSelector(props: Props) {
   });
 
   const selectedRoute = createMemo(
-    () => props.rutas.find((r) => r.id === props.selectedRutaId) ?? null,
+    () => props.rutas.find((r) => r.id_ruta === props.selectedRutaId) ?? null,
   );
 
-  // Geocercas visibles en el mapa cuando todavía no hay ruta completa:
-  // - Si hay un origen o destino elegido, muestra solo los nodos de las rutas candidatas.
-  // - Si no hay nada elegido, muestra los nodos extremos disponibles en todas las rutas.
   const previewGeocercas = createMemo<Geocerca[]>(() => {
     const allGeos = resolvedGeocercas();
     const route = selectedRoute();
@@ -197,7 +187,7 @@ export default function RouteSelector(props: Props) {
       endpointNames.add(r.origen);
       endpointNames.add(r.destino);
     }
-    const filtered = allGeos.filter((g) => endpointNames.has(g.nombre));
+    const filtered = allGeos.filter((g) => endpointNames.has(g.nombre_zona));
     return filtered.length > 0 ? filtered : allGeos;
   });
 
@@ -223,7 +213,7 @@ export default function RouteSelector(props: Props) {
     if (matches.length === 1) {
       props.onSelect(matches[0]);
     } else if (matches.length > 1) {
-      const keep = matches.find((r) => r.id === props.selectedRutaId);
+      const keep = matches.find((r) => r.id_ruta === props.selectedRutaId);
       props.onSelect(keep ?? matches[0]);
     } else {
       props.onSelect(null);
@@ -318,7 +308,7 @@ export default function RouteSelector(props: Props) {
   const mapSubtitle = createMemo(() => {
     const route = selectedRoute();
     if (route) {
-      return `${route.nodosCodigos.length} nodos · ${Math.round(route.distanciaKm)} km`;
+      return `${route.nodos_codigos.length} nodos · ${Math.round(route.distancia_km)} km`;
     }
     if (origin()) {
       const count = destOptions().length;
@@ -581,7 +571,7 @@ export default function RouteSelector(props: Props) {
           </div>
           <For each={matchingRoutes()}>
             {(ruta) => {
-              const isSelected = () => props.selectedRutaId === ruta.id;
+              const isSelected = () => props.selectedRutaId === ruta.id_ruta;
               return (
                 <article
                   class={{
@@ -602,9 +592,9 @@ export default function RouteSelector(props: Props) {
                         {ruta.nombre}
                       </div>
                       <div class="small-text" style={{ opacity: "0.75" }}>
-                        {ruta.codigo} · {Math.round(ruta.distanciaKm)} km ·{" "}
-                        {ruta.nodosCodigos.length} nodos · Base{" "}
-                        {formatUsd(ruta.tarifaBaseUsd)}
+                        {ruta.codigo} · {Math.round(ruta.distancia_km)} km ·{" "}
+                        {ruta.nodos_codigos.length} nodos · Base{" "}
+                        {formatUsd(ruta.tarifa_base_usd)}
                       </div>
                     </div>
                     <Show when={isSelected()}>
@@ -648,9 +638,9 @@ export default function RouteSelector(props: Props) {
                     {ruta().codigo} · {ruta().nombre}
                   </div>
                   <div class="small-text" style={{ opacity: "0.78" }}>
-                    {Math.round(ruta().distanciaKm)} km ·{" "}
-                    {ruta().nodosCodigos.length} nodos de control · Tarifa base{" "}
-                    {formatUsd(ruta().tarifaBaseUsd)}
+                    {Math.round(ruta().distancia_km)} km ·{" "}
+                    {ruta().nodos_codigos.length} nodos de control · Tarifa base{" "}
+                    {formatUsd(ruta().tarifa_base_usd)}
                   </div>
                 </div>
               </div>
@@ -665,20 +655,20 @@ export default function RouteSelector(props: Props) {
               </button>
             </div>
 
-            <Show when={ruta().nodosCodigos.length > 0}>
+            <Show when={ruta().nodos_codigos.length > 0}>
               <ol class="lc-route-path" aria-label="Nodos del corredor">
-                <For each={ruta().nodosCodigos}>
+                <For each={ruta().nodos_codigos}>
                   {(code, idx) => {
                     const geo = () => geoByCode().get(code);
                     const isFirst = () => idx() === 0;
                     const isLast = () =>
-                      idx() === ruta().nodosCodigos.length - 1;
+                      idx() === ruta().nodos_codigos.length - 1;
                     const isEndpoint = () => isFirst() || isLast();
-                    const isBorder = () => geo()?.tipo === "Frontera";
+                    const isBorder = () => geo()?.tipo_zona === "Frontera";
                     const roleLabel = () => {
                       if (isFirst()) return "Origen";
                       if (isLast()) return "Destino";
-                      return geo()?.tipo ?? "Control";
+                      return geo()?.tipo_zona ?? "Control";
                     };
                     return (
                       <li class="lc-route-step">
@@ -698,11 +688,11 @@ export default function RouteSelector(props: Props) {
                           }}
                           title={
                             geo()
-                              ? `${code} · ${geo()!.nombre} (${geo()!.ciudadPais})`
+                              ? `${code} · ${geo()!.nombre_zona} (${geo()!.ciudad_pais})`
                               : code
                           }
                         >
-                          {geo()?.nombre ?? code}
+                          {geo()?.nombre_zona ?? code}
                         </span>
                         <span class="lc-route-step-meta">{roleLabel()}</span>
                       </li>

@@ -1,29 +1,20 @@
 ---
 import DetalleClienteView from "@components/catalogos/DetalleClienteView";
-import NotFoundCard from "@components/ui/NotFoundCard.astro";
-import { dataMiddleware } from "@data/index";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
 
-const id = Number(Astro.params.id ?? "");
-const cliente = Number.isFinite(id)
-  ? await dataMiddleware.catalogos.getClienteById(id)
-  : null;
-
-if (!cliente) {
-  Astro.response.status = 404;
-}
+const rawId = Astro.params.id ?? "";
 
 const breadcrumbs = [
   { label: "Inicio", href: "/tablero" },
   { label: "Catálogos", href: "/catalogos/clientes" },
   { label: "Clientes", href: "/catalogos/clientes" },
-  { label: cliente ? cliente.razonSocial : "No encontrado" },
+  { label: rawId ? `Cliente #${rawId}` : "Detalle" },
 ];
 ---
 
 <SidebarLayout
-  title={cliente ? cliente.razonSocial : "Cliente no encontrado"}
-  pageTitle={cliente ? `Cliente · ${cliente.razonSocial}` : "Cliente no encontrado"}
+  title="Detalle del Cliente"
+  pageTitle="Detalle del Cliente"
   breadcrumbs={breadcrumbs}
 >
   <a
@@ -35,17 +26,5 @@ const breadcrumbs = [
     <span>Volver a clientes</span>
   </a>
 
-  {
-    cliente ? (
-      <DetalleClienteView client:load initialCliente={cliente} />
-    ) : (
-      <NotFoundCard
-        icon="person_search"
-        title="Cliente no encontrado"
-        description="El cliente solicitado no existe o fue eliminado del catálogo."
-        backHref="/catalogos/clientes"
-        backLabel="Volver a clientes"
-      />
-    )
-  }
+  <DetalleClienteView client:load id={rawId} />
 </SidebarLayout>

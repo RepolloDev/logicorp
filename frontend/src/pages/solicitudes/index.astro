@@ -1,14 +1,7 @@
 ---
-import NuevaSolicitudButton from "@components/islands/NuevaSolicitudButton";
-import SolicitudesView from "@components/islands/SolicitudesView";
-import { dataMiddleware } from "@data/index";
+import NuevaSolicitudButton from "@components/solicitudes/NuevaSolicitudButton";
+import SolicitudesView from "@components/solicitudes/SolicitudesView";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
-
-const [solicitudes, clientes, rutas] = await Promise.all([
-  dataMiddleware.solicitudes.list(),
-  dataMiddleware.catalogos.clientes(),
-  dataMiddleware.rutas.list(),
-]);
 ---
 
 <SidebarLayout
@@ -17,10 +10,5 @@ const [solicitudes, clientes, rutas] = await Promise.all([
 >
   <NuevaSolicitudButton slot="actions" client:load />
 
-  <SolicitudesView
-    client:load
-    initialSolicitudes={solicitudes}
-    clientes={clientes}
-    rutas={rutas}
-  />
+  <SolicitudesView client:load />
 </SidebarLayout>

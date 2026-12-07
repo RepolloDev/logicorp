@@ -1,31 +1,20 @@
 ---
 import DetalleGeocercaView from "@components/catalogos/DetalleGeocercaView";
-import NotFoundCard from "@components/ui/NotFoundCard.astro";
-import { dataMiddleware } from "@data/index";
 import SidebarLayout from "@layouts/SidebarLayout.astro";
 
-const id = Number(Astro.params.id ?? "");
-const geocerca = Number.isFinite(id)
-  ? await dataMiddleware.catalogos.getGeocercaById(id)
-  : null;
-
-if (!geocerca) {
-  Astro.response.status = 404;
-}
+const rawId = Astro.params.id ?? "";
 
 const breadcrumbs = [
   { label: "Inicio", href: "/tablero" },
   { label: "Catálogos", href: "/catalogos/clientes" },
   { label: "Rutas y Geocercas", href: "/catalogos/rutas" },
-  { label: geocerca ? geocerca.codigo : "No encontrada" },
+  { label: rawId ? `Geocerca #${rawId}` : "Detalle" },
 ];
 ---
 
 <SidebarLayout
-  title={geocerca ? geocerca.codigo : "Geocerca no encontrada"}
-  pageTitle={
-    geocerca ? `Geocerca · ${geocerca.codigo}` : "Geocerca no encontrada"
-  }
+  title="Detalle de Geocerca"
+  pageTitle="Detalle de Geocerca"
   breadcrumbs={breadcrumbs}
 >
   <a
@@ -37,17 +26,5 @@ const breadcrumbs = [
     <span>Volver a rutas y geocercas</span>
   </a>
 
-  {
-    geocerca ? (
-      <DetalleGeocercaView client:load initialGeocerca={geocerca} />
-    ) : (
-      <NotFoundCard
-        icon="radar"
-        title="Geocerca no encontrada"
-        description="La geocerca solicitada no existe o fue eliminada del catálogo."
-        backHref="/catalogos/rutas"
-        backLabel="Volver a rutas y geocercas"
-      />
-    )
-  }
+  <DetalleGeocercaView client:load id={rawId} />
 </SidebarLayout>

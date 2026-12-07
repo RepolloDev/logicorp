@@ -1,34 +1,43 @@
 import { navigate } from "astro:transitions/client";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import AlertBanner from "@components/ui/AlertBanner";
 import ConfirmModal from "@components/ui/ConfirmModal";
+import EmptyState from "@components/ui/EmptyState";
 import EntityHeaderCard from "@components/ui/EntityHeaderCard";
 import StatusChip from "@components/ui/StatusChip";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type { CamionResumen, CamionStatus } from "@data/types";
+import {
+  ApiError,
+  api,
+  type Camion,
+  type EstadoCamion,
+} from "@api/index";
 import { formatKg } from "@lib/format";
 import { CAMION_STATUS_META } from "@lib/status";
 import { notify, sessionStore, useState } from "@stores/index";
 
 interface Props {
-  initialCamion: CamionResumen;
+  id: string;
+  initialCamion?: Camion;
 }
 
 export default function DetalleCamionView(props: Props) {
   const user = useState(sessionStore);
-  const [camion, setCamion] = createSignal<CamionResumen>(
-    () => props.initialCamion,
+  const [camion, setCamion] = createSignal<Camion | null>(
+    () => props.initialCamion ?? null,
   );
+  const [loading, setLoading] = createSignal(() => !props.initialCamion);
+  const [notFound, setNotFound] = createSignal(false);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
-  const [placa, setPlaca] = createSignal(() => props.initialCamion.placa);
+  const [placa, setPlaca] = createSignal(() => props.initialCamion?.placa ?? "");
   const [tipoUnidad, setTipoUnidad] = createSignal(
-    () => props.initialCamion.tipoUnidad,
+    () => props.initialCamion?.tipo_unidad ?? "",
   );
   const [capacidadKg, setCapacidadKg] = createSignal(() =>
-    String(props.initialCamion.capacidadKg),
+    props.initialCamion ? String(props.initialCamion.capacidad_kg) : "28000",
   );
-  const [estado, setEstado] = createSignal<CamionStatus>(
-    () => props.initialCamion.estado,
+  const [estado, setEstado] = createSignal<EstadoCamion>(
+    () => props.initialCamion?.estado ?? "Disponible",
   );
 
   const [error, setError] = createSignal<string | null>(null);
@@ -38,19 +47,58 @@ export default function DetalleCamionView(props: Props) {
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
   const [deleting, setDeleting] = createSignal(false);
 
-  const canOperate = createMemo(() =>
-    ["admin", "operador_interno"].includes(user().rol),
-  );
-  const isInTransit = createMemo(() => camion().estado === "En Ruta");
+  const canOperate = createMemo(() => {
+    const rol = user()?.rol;
+    return rol === "admin" || rol === "operador_interno";
+  });
+  const isInTransit = createMemo(() => camion()?.estado === "En Ruta");
   const isEditable = createMemo(() => canOperate() && !isInTransit());
+
+  const applyCamion = (c: Camion) => {
+    setCamion(c);
+    setPlaca(c.placa);
+    setTipoUnidad(c.tipo_unidad);
+    setCapacidadKg(String(c.capacidad_kg));
+    setEstado(c.estado);
+  };
+
+  onSettled(() => {
+    const idNum = Number(props.id);
+    if (!Number.isFinite(idNum) || idNum <= 0) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+    void (async () => {
+      setLoadError(null);
+      try {
+        const data = await api.catalogos.camiones.obtener(idNum);
+        applyCamion(data);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true);
+        } else {
+          setLoadError(
+            err instanceof ApiError
+              ? err.message
+              : "No se pudo cargar el camión.",
+          );
+        }
+      } finally {
+        setLoading(false);
+      }
+    })();
+  });
 
   const handleSave = async (event: SubmitEvent) => {
     event.preventDefault();
+    const current = camion();
+    if (!current) return;
     setError(null);
     setSaving(true);
     try {
-      const updated = await dataMiddleware.catalogos.actualizarCamion(
-        camion().id,
+      const updated = await api.catalogos.camiones.actualizar(
+        current.id_camion,
         {
           placa: placa(),
           tipo_unidad: tipoUnidad(),
@@ -58,11 +106,11 @@ export default function DetalleCamionView(props: Props) {
           estado: estado(),
         },
       );
-      setCamion(updated);
+      applyCamion(updated);
       notify(`Camión ${updated.placa} actualizado.`, "primary");
     } catch (err) {
       setError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudieron guardar los cambios.",
       );
@@ -72,15 +120,17 @@ export default function DetalleCamionView(props: Props) {
   };
 
   const handleDelete = async () => {
+    const current = camion();
+    if (!current) return;
     setDeleteError(null);
     setDeleting(true);
     try {
-      await dataMiddleware.catalogos.eliminarCamion(camion().id);
-      notify(`Unidad ${camion().placa} eliminada de la flota.`, "primary");
+      await api.catalogos.camiones.eliminar(current.id_camion);
+      notify(`Unidad ${current.placa} eliminada de la flota.`, "primary");
       void navigate("/catalogos/camiones");
     } catch (err) {
       setDeleteError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo eliminar el camión.",
       );
@@ -90,11 +140,50 @@ export default function DetalleCamionView(props: Props) {
   };
 
   return (
-    <div class="lc-stack">
-      <EntityHeaderCard
-        title={camion().placa}
-        subtitle={`${camion().tipoUnidad} · Capacidad máxima ${formatKg(camion().capacidadKg)} kg`}
-        badges={<StatusChip {...CAMION_STATUS_META[camion().estado]} />}
+    <Show
+      when={!loading()}
+      fallback={
+        <article class="no-elevate border small-round padding surface-container-lowest">
+          <EmptyState
+            icon="local_shipping"
+            title="Cargando camión..."
+            description="Obteniendo ficha técnica desde el servidor."
+          />
+        </article>
+      }
+    >
+      <Show
+        when={!notFound() && camion()}
+        fallback={
+          <article class="no-elevate border small-round padding surface-container-lowest">
+            <EmptyState
+              icon="local_shipping"
+              title={
+                loadError() ? "Error al cargar camión" : "Camión no encontrado"
+              }
+              description={
+                loadError() ??
+                "La unidad solicitada no existe o fue eliminada de la flota."
+              }
+              action={
+                <a
+                  href="/catalogos/camiones"
+                  class="button border small-round"
+                >
+                  <i>arrow_back</i>
+                  <span>Volver a camiones</span>
+                </a>
+              }
+            />
+          </article>
+        }
+      >
+        {(cam) => (
+          <div class="lc-stack">
+            <EntityHeaderCard
+              title={cam().placa}
+              subtitle={`${cam().tipo_unidad} · Capacidad máxima ${formatKg(cam().capacidad_kg)} kg`}
+              badges={<StatusChip {...CAMION_STATUS_META[cam().estado]} />}
         actions={
           <Show when={isEditable()}>
             <button
@@ -205,7 +294,7 @@ export default function DetalleCamionView(props: Props) {
                   disabled={!isEditable()}
                   value={estado()}
                   onChange={(e) =>
-                    setEstado(e.currentTarget.value as CamionStatus)
+                    setEstado(e.currentTarget.value as EstadoCamion)
                   }
                 >
                   <option value="Disponible">Disponible</option>
@@ -244,7 +333,7 @@ export default function DetalleCamionView(props: Props) {
         open={deleteOpen()}
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
-        title={`Eliminar camión ${camion().placa}`}
+        title={`Eliminar camión ${cam().placa}`}
         subtitle="No se pueden eliminar unidades en ruta o con viajes asociados."
         confirmLabel="Eliminar unidad"
         confirmIcon="delete"
@@ -254,10 +343,13 @@ export default function DetalleCamionView(props: Props) {
         error={deleteError()}
       >
         <p class="small-text no-margin">
-          ¿Confirmas eliminar la unidad <strong>{camion().placa}</strong> (
-          {camion().tipoUnidad})?
+          ¿Confirmas eliminar la unidad <strong>{cam().placa}</strong> (
+          {cam().tipo_unidad})?
         </p>
       </ConfirmModal>
     </div>
+        )}
+      </Show>
+    </Show>
   );
 }

@@ -1,15 +1,19 @@
 import { createSignal, For, Show } from "solid-js";
+import {
+  api,
+  ApiError,
+  type EnvioExpediente,
+  type ModuloHito,
+} from "@api/index";
 import AlertBanner from "@components/ui/AlertBanner";
 import TimelineList from "@components/ui/TimelineList";
-import { DataClientError, dataMiddleware } from "@data/index";
-import type { EnvioDetalle, ModuloHito } from "@data/types";
 import { MODULO_HITO_META } from "@lib/status";
 import { notify } from "@stores/index";
 
 interface Props {
-  envio: EnvioDetalle;
+  expediente: EnvioExpediente;
   canOperate: boolean;
-  onUpdated: (updated: EnvioDetalle) => void;
+  onReload: () => Promise<void>;
 }
 
 const MODULO_OPTIONS: ModuloHito[] = [
@@ -29,7 +33,7 @@ export default function TabTimeline(props: Props) {
   const [error, setError] = createSignal<string | null>(null);
 
   const allowAdd = () =>
-    props.canOperate && props.envio.estado !== "Cancelado";
+    props.canOperate && props.expediente.envio.estado !== "Cancelado";
 
   const handleSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -42,17 +46,17 @@ export default function TabTimeline(props: Props) {
 
     setSaving(true);
     try {
-      const updated = await dataMiddleware.envios.agregarHito(props.envio.id, {
+      await api.envios.crearHito(props.expediente.envio.id_envio, {
         modulo: modulo(),
         descripcion: text,
         visible_cliente: visibleCliente(),
       });
-      props.onUpdated(updated);
+      await props.onReload();
       setDescripcion("");
       notify("Observación agregada al historial del envío.", "primary");
     } catch (err) {
       setError(
-        err instanceof DataClientError
+        err instanceof ApiError
           ? err.message
           : "No se pudo registrar la observación.",
       );
@@ -167,11 +171,11 @@ export default function TabTimeline(props: Props) {
         <div class="row small-space" style={{ "margin-block-end": "0.85rem" }}>
           <h6 class="max no-margin bold">Historial de seguimiento</h6>
           <span class="small-text" style={{ opacity: "0.72" }}>
-            {props.envio.hitos.length} eventos registrados
+            {props.expediente.hitos.length} eventos registrados
           </span>
         </div>
 
-        <TimelineList hitos={props.envio.hitos} showInternalMeta />
+        <TimelineList hitos={props.expediente.hitos} showInternalMeta />
       </article>
     </div>
   );
